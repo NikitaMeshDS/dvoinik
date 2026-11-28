@@ -52,8 +52,11 @@ it("blocks another selection while reading the file and recovers after validatio
   expect(input.disabled).toBe(true);
   expect(screen.getByRole("alert").textContent).toContain("Строка 2");
   expect(screen.queryByText("Читаем CSV…")).toBeNull();
-  fireEvent.click(screen.getByRole("button", { name: "Выбрать другой файл" }));
+  const replace = screen.getByRole("button", { name: "Выбрать другой файл" });
+  replace.focus();
+  fireEvent.click(replace);
   expect(input.disabled).toBe(false);
+  expect(document.activeElement).toBe(input);
 });
 it("a file read failure leaves an actionable error and an enabled picker for retry", async () => {
   const file = new File(["contents"], "unreadable.csv", { type: "text/csv" });

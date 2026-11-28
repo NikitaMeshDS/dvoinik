@@ -1,4 +1,4 @@
-import { useEffect, useId, useState, type Ref } from "react";
+import { useEffect, useId, useRef, useState, type Ref } from "react";
 import { Download, FileJson, ClipboardCheck, CircleCheck } from "lucide-react";
 import { api, ignored, message } from "../../api";
 import { Button, Menu, Notice, date } from "../../components";
@@ -38,6 +38,8 @@ export default function ValidationPanel({
   onExport: ExportAction;
 }) {
   const uploadId = useId();
+  const uploadRef = useRef<HTMLInputElement>(null);
+  const returnToUpload = useRef(false);
   const [csv, setCsv] = useState(""),
     [filename, setFilename] = useState(""),
     [preview, setPreview] = useState<{
@@ -50,6 +52,12 @@ export default function ValidationPanel({
   const [savedNotice, setSavedNotice] = useState("");
   const [protocol, setProtocol] = useState<SurveyProtocol>({});
   const busy = phase !== null;
+  const uploadLocked = busy || preview !== null || Boolean(csv);
+  useEffect(() => {
+    if (uploadLocked || !returnToUpload.current) return;
+    returnToUpload.current = false;
+    uploadRef.current?.focus();
+  }, [uploadLocked]);
   useEffect(() => {
     onDirtyChange?.(
       preview !== null || Boolean(csv) || Object.keys(protocol).length > 0,
@@ -64,6 +72,10 @@ export default function ValidationPanel({
     setCsv("");
     setFilename("");
     setError("");
+  };
+  const discardFromButton = () => {
+    returnToUpload.current = true;
+    discard();
   };
   const inspect = async (content: string) => {
     setSavedNotice("");
@@ -179,11 +191,12 @@ export default function ValidationPanel({
           )}
           <input
             className="visually-hidden"
+            ref={uploadRef}
             type="file"
             accept=".csv,text/csv"
             aria-label="CSV живого опроса"
             aria-describedby={uploadId + "-name " + uploadId + "-hint"}
-            disabled={busy || preview !== null || Boolean(csv)}
+            disabled={uploadLocked}
             onChange={async (e) => {
               const file = e.target.files?.[0];
               if (!file || busy || preview || csv) return;
@@ -254,7 +267,7 @@ export default function ValidationPanel({
             >
               Повторить предпросмотр
             </button>
-            <button className="text-link" onClick={discard}>
+            <button className="text-link" onClick={discardFromButton}>
               Выбрать другой файл
             </button>
           </div>
@@ -300,7 +313,11 @@ export default function ValidationPanel({
                     ? "Заменить проверку"
                     : "Сохранить проверку"}
               </Button>
-              <button className="text-link" disabled={busy} onClick={discard}>
+              <button
+                className="text-link"
+                disabled={busy}
+                onClick={discardFromButton}
+              >
                 Отменить предпросмотр
               </button>
             </div>

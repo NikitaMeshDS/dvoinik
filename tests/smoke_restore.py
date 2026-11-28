@@ -1,6 +1,7 @@
 """Exercise SQLite restore through the packaged service in an isolated container."""
 
 import http.cookiejar
+import io
 import json
 import os
 import secrets
@@ -15,8 +16,9 @@ from urllib.error import HTTPError, URLError
 from urllib.request import HTTPCookieProcessor, ProxyHandler, Request, build_opener
 
 from dvoinik.auth import AuthStore
-from dvoinik.experiments import load_experiment
+from dvoinik.experiments import attach_validation, load_experiment
 from dvoinik.storage import ExperimentStore
+from dvoinik.validate import load_survey
 
 ORIGIN = "http://127.0.0.1:8501"
 
@@ -49,7 +51,7 @@ def check_archive(record, password, client):
     with client.open(login, timeout=5) as response:
         assert response.status == 200
     with client.open(archive, timeout=5) as response:
-        assert [item["id"] for item in json.load(response)["records"]] == [record["id"]]
+        assert json.load(response)["records"] == [record]
     with client.open(f"{archive}/{record['id']}", timeout=5) as response:
         assert json.load(response) == record
 
@@ -57,6 +59,9 @@ def check_archive(record, password, client):
 def main():
     password = secrets.token_urlsafe(24)
     fixture = load_experiment(Path("examples/senior-deposit.demo.json").read_bytes())
+    survey = load_survey(io.StringIO("segment,variant,decision\nsenior,A,1\n"))
+    fixture = attach_validation(fixture, survey, {"response_source": "test_data"})
+    assert fixture["validation"]["protocol"]["response_source"] == "test_data"
     with tempfile.TemporaryDirectory(prefix="restore-", dir="/data") as directory:
         source = Path(directory) / "source.sqlite3"
         backup = Path(directory) / "snapshot.sqlite3"
