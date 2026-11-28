@@ -64,7 +64,7 @@ def test_summary_starts_with_a_method_passport():
     html = team_summary(record)
     assert html.index("Паспорт исследования") < html.index("Предложения")
     assert "Парное сравнение" not in html
-    assert "Демо-эвристика по ключевым словам" in html and "ещё не проводилась" in html
+    assert "Демо-эвристика по ключевым словам" in html and "ещё не проводилось" in html
     assert "Риск искажений" in html and "Пенсионеры 60+" in html
     llm = {**record, "mock": False, "model": "qwen2.5:7b-instruct · SSR"}
     assert "готовность — по смыслу ответа (SSR" in team_summary(llm)

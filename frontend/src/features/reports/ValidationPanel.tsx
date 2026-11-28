@@ -54,14 +54,16 @@ export default function ValidationPanel({
     onDirtyChange?.(preview !== null || Object.keys(protocol).length > 0);
     return () => onDirtyChange?.(false);
   }, [preview, protocol, onDirtyChange]);
-  const discard = () => {
+  const clearSource = () =>
     setProtocol(({ response_source: _source, ...details }) => details);
+  const discard = () => {
+    clearSource();
     setPreview(null);
     setCsv("");
     setFilename("");
     setError("");
   };
-  const inspect = async (content: string) => {
+  const inspect = async (content: string, newFile = false) => {
     setSavedNotice("");
     setPhase("preview");
     setError("");
@@ -77,6 +79,7 @@ export default function ValidationPanel({
         ),
       );
     } catch (e) {
+      if (newFile) clearSource();
       if (!ignored(e)) setError(message(e));
     } finally {
       setPhase(null);
@@ -189,6 +192,7 @@ export default function ValidationPanel({
               setCsv("");
               setFilename(file.name);
               if (file.size > 5 * 1024 * 1024) {
+                clearSource();
                 setError("Максимальный размер CSV — 5 МБ.");
                 return;
               }
@@ -196,8 +200,9 @@ export default function ValidationPanel({
               try {
                 const content = await file.text();
                 setCsv(content);
-                await inspect(content);
+                await inspect(content, true);
               } catch {
+                clearSource();
                 setError("Не удалось прочитать CSV. Выберите файл ещё раз.");
               } finally {
                 setPhase(null);

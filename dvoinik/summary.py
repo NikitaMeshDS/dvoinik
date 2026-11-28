@@ -9,7 +9,7 @@ from __future__ import annotations
 
 from html import escape
 
-from .experiments import format_timestamp
+from .experiments import PROTOCOL_ASSIGNMENTS, PROTOCOL_RESPONSE_SOURCES, format_timestamp, normalize_protocol
 from .hypotheses import suggest
 from .planning import baseline_agreement, leader_stability, live_check_plan
 from .population import DISTORTION_RISK, SEGMENTS
@@ -227,8 +227,6 @@ def _checks(record) -> str:
         if reason := result.get("ranking_unavailable"):
             lines.append(f"<li><b>Общий рейтинг недоступен.</b> {escape(RANKING_LIMITS[reason])}</li>")
         lines.append(_survey_coverage(record, result))
-        from .experiments import PROTOCOL_ASSIGNMENTS, PROTOCOL_RESPONSE_SOURCES, normalize_protocol
-
         protocol = normalize_protocol(validation.get("protocol"))
         source = PROTOCOL_RESPONSE_SOURCES.get(protocol.get("response_source"), "Источник не указан")
         lines.append(f"<li><b>Источник оценок:</b> {escape(source)}.</li>")
@@ -322,6 +320,8 @@ def _passport(record) -> str:
     segments = ", ".join(SEGMENTS[s]["name"] for s in scenario["population"])
     risky = [SEGMENTS[s]["name"] for s in scenario["population"] if s in DISTORTION_RISK]
     validation = record.get("validation")
+    protocol = (validation or {}).get("protocol") or {}
+    source = PROTOCOL_RESPONSE_SOURCES.get(protocol.get("response_source"), "Источник не указан")
     origin = scenario.get("origin")
     rows = [
         ("Метод", method),
@@ -329,10 +329,8 @@ def _passport(record) -> str:
         ("Аудитория", f"{record['n']} синтетических профилей: {segments}"),
         ("Воспроизводимость", f"seed {record['seed']}, подпись снимка {record.get('signature', '—')[:12]}"),
         (
-            "Проверка на людях",
-            f"загружен опрос, {validation['result']['survey_n']} оценок"
-            if validation
-            else "ещё не проводилась",
+            "Сравнение с загруженными оценками",
+            f"{source}, {validation['result']['survey_n']} оценок" if validation else "ещё не проводилось",
         ),
         (
             "Ограничения",

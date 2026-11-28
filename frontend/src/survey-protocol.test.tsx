@@ -190,3 +190,30 @@ it("keeps source details editable when discarding only the CSV preview", async (
   expect(source.value).toBe("Пилот университета");
   expect(source.disabled).toBe(false);
 });
+
+it("clears declared provenance when a CSV cannot be read or previewed", async () => {
+  const record = structuredClone(sample) as unknown as Experiment;
+  vi.spyOn(api, "request").mockRejectedValue(new Error("invalid csv"));
+  render(
+    <ValidationPanel
+      record={record}
+      catalog={{ scenarios: {}, segments: {} }}
+      onUpdated={() => {}}
+      onExport={() => {}}
+    />,
+  );
+  const source = screen.getByLabelText("Источник оценок") as HTMLSelectElement;
+  const upload = screen.getByLabelText("CSV живого опроса");
+  for (const read of [
+    () => Promise.reject(new Error("read")),
+    () => Promise.resolve("csv"),
+  ]) {
+    fireEvent.change(source, { target: { value: "human_reported" } });
+    const file = new File(["csv"], "answers.csv");
+    Object.defineProperty(file, "text", { value: read });
+    await act(async () =>
+      fireEvent.change(upload, { target: { files: [file] } }),
+    );
+    expect(source.value).toBe("unknown");
+  }
+});

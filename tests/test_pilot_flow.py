@@ -103,6 +103,7 @@ def test_pilot_rehearsal_preserves_provenance_and_private_exports(tmp_path):
         assert html.status_code == 200
         assert "Тестовые данные" in html.text
         assert "Живой опрос:</b> 6 оценок" not in html.text
+        assert "Проверка на людях" not in html.text
         assert "TECHNICAL FIXTURE" in html.text
         assert "Synthetic CSV for MVP rehearsal only." in html.text
 

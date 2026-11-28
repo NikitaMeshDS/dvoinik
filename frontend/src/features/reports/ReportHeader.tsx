@@ -16,6 +16,7 @@ import {
   percent,
 } from "../../components";
 import { nextStep } from "./nextStep";
+import { surveySourceLabel } from "./surveySource";
 import ResearchBrief from "./ResearchBrief";
 import type { Experiment } from "../../types";
 import type { Insights, ExportAction } from "./types";
@@ -176,8 +177,11 @@ export default function ReportHeader({
                     ? "лидер совпадает"
                     : "лидеры различаются"}
             </li>
-            <li className={record.validation ? "stable" : "muted"}>
-              Живой опрос:{" "}
+            <li className="muted">
+              {record.validation
+                ? surveySourceLabel(record.validation.protocol)
+                : "Сравнение с опросом"}
+              :{" "}
               {record.validation
                 ? "ошибка " +
                   decimal(record.validation.result.mae_conversion * 100) +
