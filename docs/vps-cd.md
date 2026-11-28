@@ -62,25 +62,33 @@ SSH-туннель до LM Studio не перезапускаются.
 
 Для включения этого поля предусмотрены две выкладки:
 
-1. Сначала продвиньте совместимую ревизию `f465fef` (ветка
+1. Сначала продвиньте совместимую ревизию `2303248` (ветка
    `codex/dvoinik-survey-rollback`). Она сохраняет прежний интерфейс и читает
    снимки с обоими допустимыми значениями источника. Дождитесь прохождения CI
    и подтвердите именно эту ревизию в метке работающего контейнера.
 2. Затем продвиньте основной `main` с интерфейсом записи источника. При
-   необходимости откатывайтесь на `f465fef`, а не на `30a0b0a`. Пока работает
+   необходимости откатывайтесь на `2303248`, а не на `30a0b0a`. Пока работает
    прежний интерфейс, не заменяйте сохранённые опросы с указанным источником:
    в этой версии поле нельзя заполнить заново.
 
-Локальная проверка кандидата без доступа к VPS: соберите его Dockerfile, затем
-запустите из основной ветки проверку восстановления. Она записывает синтетический
-опрос, восстанавливает SQLite и проверяет метку через архив и отдельный отчёт
-после входа. Подставьте локальную метку собранного образа:
+Чтобы проверить откат локально, соберите два образа: `dvoinik:survey-source-local`
+из `main` и `dvoinik:survey-rollback-local` из совместимой ветки. Выполните
+команды из `main`. Первый образ записывает синтетический опрос в SQLite и
+создаёт чистый снимок, второй читает тот же снимок через закрытый архив и API
+отчёта. Оба контейнера работают без сети. Случайный пароль относится только
+к тестовой базе, которая удаляется вместе с временным томом.
 
 ```bash
-docker run --rm -i --network none --no-healthcheck \
-  --tmpfs /data:uid=10001,gid=10001,mode=0700 \
-  -e DVOINIK_HOST=127.0.0.1 -e DVOINIK_AUTH_MODE=local \
-  dvoinik:survey-rollback-local python - < tests/smoke_restore.py
+(
+  set -e
+  fixture_volume=$(docker volume create)
+  trap 'docker volume rm "$fixture_volume" >/dev/null' EXIT
+  docker run --rm -i --network none --no-healthcheck -v "$fixture_volume:/data" \
+    dvoinik:survey-source-local python - --prepare < tests/smoke_restore.py
+  docker run --rm -i --network none --no-healthcheck -v "$fixture_volume:/data" \
+    -e DVOINIK_HOST=127.0.0.1 -e DVOINIK_AUTH_MODE=local \
+    dvoinik:survey-rollback-local python - --verify < tests/smoke_restore.py
+)
 ```
 
 Первая установка на работающем VPS выполняется от root. Сначала проверьте,
