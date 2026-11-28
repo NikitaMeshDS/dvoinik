@@ -9,7 +9,7 @@ from __future__ import annotations
 
 from html import escape
 
-from .experiments import format_timestamp
+from .experiments import PROTOCOL_RESPONSE_SOURCES, format_timestamp
 from .hypotheses import suggest
 from .planning import baseline_agreement, leader_stability, live_check_plan
 from .population import DISTORTION_RISK, SEGMENTS
@@ -202,8 +202,11 @@ def _checks(record) -> str:
     validation = record.get("validation")
     if validation:
         result = validation["result"]
+        source = PROTOCOL_RESPONSE_SOURCES.get(
+            (validation.get("protocol") or {}).get("response_source"), "Источник не указан"
+        )
         line = (
-            f"<li><b>Живой опрос:</b> {result['survey_n']} оценок, ошибка долей "
+            f"<li><b>Сравнение с загруженными оценками:</b> {escape(source)}; {result['survey_n']} оценок, ошибка долей "
             f"{_num(result['mae_conversion'] * 100)} п.п."
         )
         base = result.get("baseline")
@@ -320,6 +323,9 @@ def _passport(record) -> str:
     segments = ", ".join(SEGMENTS[s]["name"] for s in scenario["population"])
     risky = [SEGMENTS[s]["name"] for s in scenario["population"] if s in DISTORTION_RISK]
     validation = record.get("validation")
+    source = PROTOCOL_RESPONSE_SOURCES.get(
+        ((validation or {}).get("protocol") or {}).get("response_source"), "Источник не указан"
+    )
     origin = scenario.get("origin")
     rows = [
         ("Метод", method),
@@ -327,10 +333,8 @@ def _passport(record) -> str:
         ("Аудитория", f"{record['n']} синтетических профилей: {segments}"),
         ("Воспроизводимость", f"seed {record['seed']}, подпись снимка {record.get('signature', '—')[:12]}"),
         (
-            "Проверка на людях",
-            f"загружен опрос, {validation['result']['survey_n']} оценок"
-            if validation
-            else "ещё не проводилась",
+            "Сравнение с загруженными оценками",
+            f"{source}, {validation['result']['survey_n']} оценок" if validation else "ещё не проводилось",
         ),
         (
             "Ограничения",

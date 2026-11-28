@@ -176,8 +176,8 @@ export default function ReportHeader({
                     ? "лидер совпадает"
                     : "лидеры различаются"}
             </li>
-            <li className={record.validation ? "stable" : "muted"}>
-              Живой опрос:{" "}
+            <li className="muted">
+              Сравнение с опросом:{" "}
               {record.validation
                 ? "ошибка " +
                   decimal(record.validation.result.mae_conversion * 100) +

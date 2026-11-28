@@ -119,6 +119,16 @@ def test_quality_status_does_not_certify_demo_as_validated_forecast():
     assert quality_status(attach_validation(original, survey))["kind"] == "partial_validation"
 
 
+def test_test_data_does_not_count_as_human_validation():
+    original = record()
+    original["mock"] = False
+    survey = load_survey(io.StringIO("segment,variant,decision\nsenior,A,1\n"))
+    status = quality_status(attach_validation(original, survey, {"response_source": "test_data"}))
+    assert status["kind"] == "test_comparison"
+    assert status["title"] == "Сопоставлен с тестовыми данными"
+    assert "Не все варианты и сегменты" in status["detail"]
+
+
 def test_import_size_is_bounded():
     with pytest.raises(ValueError, match="размер"):
         load_experiment(" " * (5 * 1024 * 1024 + 1))
