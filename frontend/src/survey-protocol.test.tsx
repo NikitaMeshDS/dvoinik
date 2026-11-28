@@ -18,6 +18,7 @@ afterEach(() => {
 it("sends the declared source unchanged to preview and save, locking it while preview exists", async () => {
   const record = structuredClone(sample) as unknown as Experiment;
   const protocol = {
+    response_source: "human_reported",
     recruitment: "Опрос в университете",
     assignment: "random_one",
   };
@@ -59,6 +60,9 @@ it("sends the declared source unchanged to preview and save, locking it while pr
       onExport={() => {}}
     />,
   );
+  fireEvent.change(screen.getByLabelText("Источник оценок"), {
+    target: { value: protocol.response_source },
+  });
   fireEvent.click(screen.getByText("Как собраны ответы"));
   fireEvent.change(screen.getByLabelText("Способ набора участников"), {
     target: { value: protocol.recruitment },
@@ -74,6 +78,14 @@ it("sends the declared source unchanged to preview and save, locking it while pr
     }),
   );
   expect(calls[0]).toEqual({ csv: "csv", protocol });
+  expect(
+    screen.getByText("Ответы людей — по данным исследователя", {
+      selector: "dd",
+    }),
+  ).toBeTruthy();
+  expect(
+    (screen.getByLabelText("Источник оценок") as HTMLSelectElement).disabled,
+  ).toBe(true);
   expect(
     (screen.getByLabelText("Способ набора участников") as HTMLInputElement)
       .disabled,

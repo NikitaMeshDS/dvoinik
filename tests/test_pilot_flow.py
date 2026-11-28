@@ -57,6 +57,7 @@ def test_pilot_rehearsal_preserves_provenance_and_private_exports(tmp_path):
         rid = record["id"]
         endpoint = f"/api/experiments/{rid}/validation"
         protocol = {
+            "response_source": "test_data",
             "recruitment": "TECHNICAL FIXTURE — no people surveyed",
             "assignment": "all_variants",
             "notes": "Synthetic CSV for MVP rehearsal only.",
@@ -64,6 +65,10 @@ def test_pilot_rehearsal_preserves_provenance_and_private_exports(tmp_path):
         # Two observations per proposal, with distinct hand-checkable rates.
         csv = "segment,variant,decision\nsenior,A,0\nsenior,A,0\nsenior,B,1\nsenior,B,0\nsenior,C,1\nsenior,C,1\n"
         payload = {"csv": csv, "protocol": protocol}
+        invalid = alice.post(
+            endpoint + "/preview", json={**payload, "protocol": {"response_source": "verified"}}
+        )
+        assert invalid.status_code == 422
         preview = alice.post(endpoint + "/preview", json=payload)
         assert preview.status_code == 200
         assert preview.json()["base_validation"] is None
@@ -78,6 +83,8 @@ def test_pilot_rehearsal_preserves_provenance_and_private_exports(tmp_path):
         saved = alice.put(endpoint, json={**payload, "base_validation": None})
         assert saved.status_code == 200
         assert saved.json()["validation"]["protocol"] == protocol
+        records = alice.get("/api/experiments").json()["records"]
+        assert next(r for r in records if r["id"] == rid)["validation"]["protocol"] == protocol
         assert saved.json()["mock"] is True  # A CSV never turns demo output into a model prediction.
 
         def export_link(format, kind="record"):
@@ -94,6 +101,7 @@ def test_pilot_rehearsal_preserves_provenance_and_private_exports(tmp_path):
         assert snapshot["validation"]["result"]["survey_n"] == 6
         html = alice.get(export_link("html", "summary"))
         assert html.status_code == 200
+        assert "Тестовые данные" in html.text
         assert "TECHNICAL FIXTURE" in html.text
         assert "Synthetic CSV for MVP rehearsal only." in html.text
 
@@ -102,6 +110,10 @@ def test_pilot_rehearsal_preserves_provenance_and_private_exports(tmp_path):
         assert copied.json()["id"] != rid
         assert copied.json()["validation"]["protocol"] == protocol
         assert copied.json()["validation"]["result"]["survey_n"] == 6
+        del snapshot["validation"]["protocol"]["response_source"]
+        legacy = alice.post("/api/import", json={"content": json.dumps(snapshot)})
+        assert legacy.status_code == 200
+        assert "response_source" not in legacy.json()["validation"]["protocol"]
         assert bob.get(f"/api/experiments/{rid}").status_code == 404
         assert bob.get(f"/api/experiments/{copied.json()['id']}").status_code == 404
         assert bob.post(endpoint + "/preview", json=payload).status_code == 404

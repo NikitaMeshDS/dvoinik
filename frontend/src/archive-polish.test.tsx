@@ -64,17 +64,28 @@ it("keeps the child accessible when its source is absent without offering a brok
 });
 
 it.each([
-  ["missing_variants", "Не все предложения оценены"],
-  ["different_mix", "Состав групп различается"],
-  [undefined, "Опрос загружен"],
+  [
+    "missing_variants",
+    "Не все предложения оценены",
+    "test_data",
+    "Тестовые данные",
+  ],
+  [
+    "different_mix",
+    "Состав групп различается",
+    "human_reported",
+    "Ответы людей — по данным исследователя",
+  ],
+  [undefined, "Опрос загружен", undefined, "Источник не указан"],
 ] as const)(
   "shows the survey status for %s before opening the report",
-  (reason, label) => {
+  (reason, label, source, sourceLabel) => {
     const open = show([
       {
         ...parent,
         mock: false,
         validation: {
+          protocol: source ? { response_source: source } : undefined,
           created_at: parent.created_at,
           cells: [],
           result: {
@@ -93,6 +104,7 @@ it.each([
     ]);
     const row = within(screen.getByRole("button", { name: /^Исходный вклад/ }));
     expect(row.getByText(label)).toBeTruthy();
+    expect(row.getByText(sourceLabel)).toBeTruthy();
     expect(
       row.getByRole("img", { name: /^Доли согласий в симуляции:/ }),
     ).toBeTruthy();

@@ -138,6 +138,7 @@ export type ValidationResult = {
   };
 };
 export type SurveyProtocol = {
+  response_source?: "human_reported" | "test_data";
   recruitment?: string;
   collected_from?: string;
   collected_to?: string;

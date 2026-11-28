@@ -20,6 +20,7 @@ import ResearchFilters, {
   type ResearchFilterState,
 } from "./features/research/ResearchFilters";
 import { hypothesisVerdict } from "./features/reports/OriginBanner";
+import { surveySourceLabel } from "./features/reports/surveySource";
 function originTag(r: Experiment) {
   const origin = r.scenario.origin;
   if (!origin) return "";
@@ -399,6 +400,11 @@ export default function Library({
                               <i className="warning">Ожидает записи</i>
                             )}
                           </span>
+                          {r.validation && (
+                            <small>
+                              {surveySourceLabel(r.validation.protocol)}
+                            </small>
+                          )}
                         </span>
                         <ResponsePreview report={r.report} />
                         <span className="study-result">

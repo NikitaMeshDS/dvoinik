@@ -1,4 +1,5 @@
 import type { SurveyProtocol } from "../../types";
+import { SURVEY_SOURCES, surveySourceLabel } from "./surveySource";
 const ASSIGNMENTS = {
   unknown: "Не указано",
   random_one: "Случайно: один человек — одно предложение",
@@ -20,6 +21,8 @@ export function ProtocolSummary({ protocol }: { protocol?: SurveyProtocol }) {
     >
       <h3>Как собраны ответы</h3>
       <dl>
+        <dt>Источник оценок</dt>
+        <dd>{surveySourceLabel(protocol)}</dd>
         <dt>Способ набора</dt>
         <dd>{protocol.recruitment || "Не указан"}</dd>
         <dt>Период сбора</dt>
@@ -59,79 +62,95 @@ export default function ProtocolEditor({
     onChange(next);
   };
   return (
-    <details className="disclosure survey-protocol">
-      <summary>Как собраны ответы</summary>
-      <div className="disclosure-content">
-        <p className="help">
-          Необязательные сведения для этой загрузки. Укажите способ набора и
-          условия исследования без имён, контактов и других персональных данных.
-          Неизвестные поля оставьте пустыми.
-        </p>
-        <div className="question-fields">
-          <label className="field">
-            <span>Способ набора участников</span>
-            <input
-              maxLength={1000}
-              value={value.recruitment ?? ""}
-              disabled={disabled}
-              onChange={(e) => patch("recruitment", e.target.value)}
-            />
-          </label>
-          <label className="field">
-            <span>Распределение предложений</span>
-            <select
-              aria-label="Распределение предложений"
-              value={value.assignment ?? "unknown"}
-              disabled={disabled}
-              onChange={(e) => patch("assignment", e.target.value)}
-            >
-              {Object.entries(ASSIGNMENTS).map(([v, label]) => (
-                <option key={v} value={v}>
-                  {label}
-                </option>
-              ))}
-            </select>
-          </label>
-          <label className="field">
-            <span>Начало сбора ответов</span>
-            <input
-              type="date"
-              value={value.collected_from ?? ""}
-              disabled={disabled}
-              onChange={(e) => patch("collected_from", e.target.value)}
-            />
-          </label>
-          <label className="field">
-            <span>Окончание сбора ответов</span>
-            <input
-              type="date"
-              value={value.collected_to ?? ""}
-              disabled={disabled}
-              onChange={(e) => patch("collected_to", e.target.value)}
-            />
-          </label>
-        </div>
-        <label className="field">
-          <span>Примечание к исследованию</span>
-          <textarea
-            maxLength={1000}
-            value={value.notes ?? ""}
-            disabled={disabled}
-            onChange={(e) => patch("notes", e.target.value)}
-          />
-        </label>
-        <button
-          className="text-link"
+    <>
+      <label className="field">
+        <span>Источник оценок</span>
+        <select
+          value={value.response_source ?? "unknown"}
           disabled={disabled}
-          onClick={() => onChange({})}
+          onChange={(e) => patch("response_source", e.target.value)}
         >
-          Очистить сведения о сборе
-        </button>
-        <p className="help">
-          Заполните до выбора CSV. Для изменения сведений после загрузки
-          отмените предпросмотр и выберите файл заново.
-        </p>
-      </div>
-    </details>
+          {Object.entries(SURVEY_SOURCES).map(([source, label]) => (
+            <option key={source} value={source}>
+              {label}
+            </option>
+          ))}
+        </select>
+      </label>
+      <details className="disclosure survey-protocol">
+        <summary>Как собраны ответы</summary>
+        <div className="disclosure-content">
+          <p className="help">
+            Необязательные сведения для этой загрузки. Укажите способ набора и
+            условия исследования без имён, контактов и других персональных
+            данных. Неизвестные поля оставьте пустыми.
+          </p>
+          <div className="question-fields">
+            <label className="field">
+              <span>Способ набора участников</span>
+              <input
+                maxLength={1000}
+                value={value.recruitment ?? ""}
+                disabled={disabled}
+                onChange={(e) => patch("recruitment", e.target.value)}
+              />
+            </label>
+            <label className="field">
+              <span>Распределение предложений</span>
+              <select
+                aria-label="Распределение предложений"
+                value={value.assignment ?? "unknown"}
+                disabled={disabled}
+                onChange={(e) => patch("assignment", e.target.value)}
+              >
+                {Object.entries(ASSIGNMENTS).map(([v, label]) => (
+                  <option key={v} value={v}>
+                    {label}
+                  </option>
+                ))}
+              </select>
+            </label>
+            <label className="field">
+              <span>Начало сбора ответов</span>
+              <input
+                type="date"
+                value={value.collected_from ?? ""}
+                disabled={disabled}
+                onChange={(e) => patch("collected_from", e.target.value)}
+              />
+            </label>
+            <label className="field">
+              <span>Окончание сбора ответов</span>
+              <input
+                type="date"
+                value={value.collected_to ?? ""}
+                disabled={disabled}
+                onChange={(e) => patch("collected_to", e.target.value)}
+              />
+            </label>
+          </div>
+          <label className="field">
+            <span>Примечание к исследованию</span>
+            <textarea
+              maxLength={1000}
+              value={value.notes ?? ""}
+              disabled={disabled}
+              onChange={(e) => patch("notes", e.target.value)}
+            />
+          </label>
+          <button
+            className="text-link"
+            disabled={disabled}
+            onClick={() => onChange({})}
+          >
+            Очистить сведения о сборе
+          </button>
+          <p className="help">
+            Заполните до выбора CSV. Для изменения сведений после загрузки
+            отмените предпросмотр и выберите файл заново.
+          </p>
+        </div>
+      </details>
+    </>
   );
 }
