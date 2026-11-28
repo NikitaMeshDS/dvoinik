@@ -399,15 +399,13 @@
   padding: 24px;
   overflow: clip;
 }
-.library-overview .no-survey {
-  margin-left: auto;
-}
+.library-overview .no-survey,
 .library-overview .has-survey {
-  color: var(--mint);
   margin-left: auto;
 }
-.library-overview .has-survey span {
-  color: inherit;
+.library-survey-note {
+  margin: 0;
+  padding: 0 0 12px;
 }
 .search .icon-button {
   color: var(--muted);

@@ -1,5 +1,11 @@
 // @vitest-environment jsdom
-import { cleanup, fireEvent, render, screen } from "@testing-library/react";
+import {
+  cleanup,
+  fireEvent,
+  render,
+  screen,
+  within,
+} from "@testing-library/react";
 import { afterEach, expect, it, vi } from "vitest";
 import Library, { INITIAL_LIBRARY } from "./Library";
 import type { Experiment } from "./types";
@@ -56,3 +62,48 @@ it("keeps the child accessible when its source is absent without offering a brok
   expect(screen.getByText(/Источник недоступен в архиве/)).toBeTruthy();
   expect(screen.getByRole("button", { name: /^Итерация вклада/ })).toBeTruthy();
 });
+
+it.each([
+  ["missing_variants", "Не все предложения оценены"],
+  ["different_mix", "Состав групп различается"],
+  [undefined, "Опрос загружен"],
+] as const)(
+  "shows the survey status for %s before opening the report",
+  (reason, label) => {
+    const open = show([
+      {
+        ...parent,
+        mock: false,
+        validation: {
+          created_at: parent.created_at,
+          cells: [],
+          result: {
+            ranking_unavailable: reason,
+            mae_conversion: 0.1,
+            spearman_variants: null,
+            winner_match: null,
+            survey_n: 12,
+            matched_cells: 1,
+            cells: [],
+            actual_winners: [],
+            predicted_winners: [],
+          },
+        },
+      },
+    ]);
+    const row = within(screen.getByRole("button", { name: /^Исходный вклад/ }));
+    expect(row.getByText(label)).toBeTruthy();
+    expect(
+      row.getByRole("img", { name: /^Доли согласий в симуляции:/ }),
+    ).toBeTruthy();
+    expect(
+      screen.getByText("Исследований с загруженным опросом: 1"),
+    ).toBeTruthy();
+    expect(screen.getByText(/Загрузка опроса сама по себе/)).toBeTruthy();
+    const link = screen.getByRole("button", {
+      name: `${reason ? "Проверить ограничения опроса" : "Посмотреть расхождения"} — Исходный вклад`,
+    });
+    fireEvent.click(link);
+    expect(open).toHaveBeenLastCalledWith("parent", "validation");
+  },
+);

@@ -1,6 +1,6 @@
 import { percent } from "../../components";
 import { COLORS, type ReportItem } from "../../types";
-/** Small multiples use a common0–100% scale, never a stacked distribution. */
+/** Small multiples use a common 0–100% scale, never a stacked distribution. */
 export default function ResponsePreview({
   report,
 }: {
@@ -18,7 +18,7 @@ export default function ResponsePreview({
     <span
       className="response-preview"
       role="img"
-      aria-label={"Доли согласий: " + description}
+      aria-label={"Доли согласий в симуляции: " + description}
     >
       {entries.map(([id, r], i) => {
         const rate = r.n ? r.conversion : null,

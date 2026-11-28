@@ -87,15 +87,15 @@ export default function ResearchFilters({
           </select>
         </label>
         <label className="field">
-          <span>Сопоставление с опросом</span>
+          <span>Загрузка опроса</span>
           <select
-            aria-label="Наличие опроса"
+            aria-label="Загрузка опроса"
             value={state.survey}
             onChange={(e) => onChange({ survey: e.target.value })}
           >
             <option value="all">Все исследования</option>
-            <option value="yes">С опросом</option>
-            <option value="no">Без опроса</option>
+            <option value="yes">Опрос загружен</option>
+            <option value="no">Опрос не загружен</option>
           </select>
         </label>
       </div>

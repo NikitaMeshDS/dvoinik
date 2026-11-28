@@ -1,7 +1,6 @@
 import { useRef } from "react";
 import {
   Plus,
-  Check,
   ArrowUpRight,
   Upload,
   GitCompare,
@@ -236,24 +235,17 @@ export default function Library({
               )}
               <div className={surveyCount ? "has-survey" : "no-survey"}>
                 {surveyCount > 0 ? (
-                  <>
-                    <Check size={14} />
-                    <span>
-                      {surveyCount}{" "}
-                      {plural(
-                        surveyCount,
-                        "сопоставление",
-                        "сопоставления",
-                        "сопоставлений",
-                      )}{" "}
-                      с опросом
-                    </span>
-                  </>
+                  <span>Исследований с загруженным опросом: {surveyCount}</span>
                 ) : (
                   <span>Опросы ещё не загружены</span>
                 )}
               </div>
             </div>
+            <p className="library-survey-note help">
+              Мини-графики показывают доли согласий в симуляции.
+              {surveyCount > 0 &&
+                " Загрузка опроса сама по себе не подтверждает гипотезу. Проверьте покрытие, состав выборки и протокол в отчёте."}
+            </p>
             <ResearchFilters
               searchRef={searchRef}
               state={state}
@@ -315,20 +307,33 @@ export default function Library({
               <div className="study-list">
                 <div className="study-list-head" aria-hidden="true">
                   <span>Исследование</span>
-                  <span>Согласия по предложениям</span>
-                  <span>Проверка</span>
+                  <span>Согласия в симуляции</span>
+                  <span>Статус опроса</span>
                 </div>
                 {filtered.slice(page * 8, page * 8 + 8).map((r) => {
                   const hasAnswers = Object.values(r.report).some(
                     (v) => v.n > 0 && v.conversion !== null,
                   );
-                  const status = r.validation
-                    ? "Опрос загружен"
-                    : r.mock
-                      ? "Демонстрация"
-                      : hasAnswers
-                        ? "Только симуляция"
-                        : "Нет валидных ответов";
+                  const rankingLimit = r.validation?.result.ranking_unavailable;
+                  const status =
+                    rankingLimit === "missing_variants"
+                      ? "Не все предложения оценены"
+                      : rankingLimit === "different_mix"
+                        ? "Состав групп различается"
+                        : r.validation
+                          ? "Опрос загружен"
+                          : r.mock
+                            ? "Демонстрация"
+                            : hasAnswers
+                              ? "Только симуляция"
+                              : "Нет валидных ответов";
+                  const surveyAction = rankingLimit
+                    ? "Проверить ограничения опроса"
+                    : r.validation
+                      ? "Посмотреть расхождения"
+                      : r.mock
+                        ? "Открыть пример проверки"
+                        : "Подготовить опрос";
                   const origin = r.scenario.origin;
                   const source =
                     origin && origin.record_id !== r.id
@@ -444,22 +449,10 @@ export default function Library({
                         {hasAnswers && !pending.has(r.id) && (
                           <button
                             className="text-link study-next"
-                            aria-label={
-                              (r.validation
-                                ? "Посмотреть расхождения"
-                                : r.mock
-                                  ? "Открыть пример проверки"
-                                  : "Подготовить опрос") +
-                              " — " +
-                              r.scenario.title
-                            }
+                            aria-label={surveyAction + " — " + r.scenario.title}
                             onClick={() => onOpen(r.id, "validation")}
                           >
-                            {r.validation
-                              ? "Посмотреть расхождения"
-                              : r.mock
-                                ? "Открыть пример проверки"
-                                : "Подготовить опрос"}
+                            {surveyAction}
                             <ArrowUpRight size={15} aria-hidden="true" />
                           </button>
                         )}
