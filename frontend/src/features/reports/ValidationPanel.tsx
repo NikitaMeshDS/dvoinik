@@ -51,9 +51,11 @@ export default function ValidationPanel({
   const [protocol, setProtocol] = useState<SurveyProtocol>({});
   const busy = phase !== null;
   useEffect(() => {
-    onDirtyChange?.(preview !== null || Object.keys(protocol).length > 0);
+    onDirtyChange?.(
+      preview !== null || Boolean(csv) || Object.keys(protocol).length > 0,
+    );
     return () => onDirtyChange?.(false);
-  }, [preview, protocol, onDirtyChange]);
+  }, [preview, csv, protocol, onDirtyChange]);
   const clearSource = () =>
     setProtocol(({ response_source: _source, ...details }) => details);
   const discard = () => {
@@ -63,7 +65,7 @@ export default function ValidationPanel({
     setFilename("");
     setError("");
   };
-  const inspect = async (content: string, newFile = false) => {
+  const inspect = async (content: string) => {
     setSavedNotice("");
     setPhase("preview");
     setError("");
@@ -79,7 +81,6 @@ export default function ValidationPanel({
         ),
       );
     } catch (e) {
-      if (newFile) clearSource();
       if (!ignored(e)) setError(message(e));
     } finally {
       setPhase(null);
@@ -101,7 +102,7 @@ export default function ValidationPanel({
         },
       );
       onUpdated(result);
-      setPreview(null);
+      discard();
       setProtocol({});
       setSavedNotice(
         result.validation
@@ -171,7 +172,7 @@ export default function ValidationPanel({
             {filename || "Выберите CSV опроса"}
           </strong>
           <span id={uploadId + "-hint"}>UTF-8 · до 5 МБ</span>
-          {!preview && (
+          {!preview && !csv && (
             <span className="upload-button" aria-hidden="true">
               Выбрать файл
             </span>
@@ -182,10 +183,10 @@ export default function ValidationPanel({
             accept=".csv,text/csv"
             aria-label="CSV живого опроса"
             aria-describedby={uploadId + "-name " + uploadId + "-hint"}
-            disabled={busy || preview !== null}
+            disabled={busy || preview !== null || Boolean(csv)}
             onChange={async (e) => {
               const file = e.target.files?.[0];
-              if (!file || busy || preview) return;
+              if (!file || busy || preview || csv) return;
               e.currentTarget.value = "";
               setSavedNotice("");
               setError("");
@@ -199,8 +200,13 @@ export default function ValidationPanel({
               setPhase("read");
               try {
                 const content = await file.text();
+                if (!content.trim()) {
+                  clearSource();
+                  setError("Файл CSV пуст.");
+                  return;
+                }
                 setCsv(content);
-                await inspect(content, true);
+                await inspect(content);
               } catch {
                 clearSource();
                 setError("Не удалось прочитать CSV. Выберите файл ещё раз.");
@@ -238,6 +244,20 @@ export default function ValidationPanel({
               </div>
             )}
           </Notice>
+        )}
+        {!preview && csv && !busy && (
+          <div className="inline-actions">
+            <button
+              className="text-link"
+
+              onClick={() => inspect(csv)}
+            >
+              Повторить предпросмотр
+            </button>
+            <button className="text-link" onClick={discard}>
+              Выбрать другой файл
+            </button>
+          </div>
         )}
         {preview ? (
           <>

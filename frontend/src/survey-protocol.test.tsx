@@ -95,6 +95,8 @@ it("sends the declared source unchanged to preview and save, locking it while pr
   );
   expect(calls[1]).toEqual({ csv: "csv", protocol, base_validation: null });
   expect(updated).toHaveBeenCalledWith(saved);
+  const upload = screen.getByLabelText("CSV живого опроса") as HTMLInputElement;
+  expect(upload.disabled).toBe(false);
 });
 it("describes unknown provenance in historical survey snapshots", () => {
   const record = {
@@ -191,9 +193,11 @@ it("keeps source details editable when discarding only the CSV preview", async (
   expect(source.disabled).toBe(false);
 });
 
-it("clears declared provenance when a CSV cannot be read or previewed", async () => {
+it("keeps the source on retry and clears it when replacing a failed upload", async () => {
   const record = structuredClone(sample) as unknown as Experiment;
-  vi.spyOn(api, "request").mockRejectedValue(new Error("invalid csv"));
+  const request = vi
+    .spyOn(api, "request")
+    .mockRejectedValue(new Error("invalid csv"));
   render(
     <ValidationPanel
       record={record}
@@ -214,6 +218,20 @@ it("clears declared provenance when a CSV cannot be read or previewed", async ()
     await act(async () =>
       fireEvent.change(upload, { target: { files: [file] } }),
     );
-    expect(source.value).toBe("unknown");
+    if (!request.mock.calls.length) expect(source.value).toBe("unknown");
   }
+  expect(source.value).toBe("human_reported");
+  expect((upload as HTMLInputElement).disabled).toBe(true);
+  await act(async () =>
+    fireEvent.click(
+      screen.getByRole("button", { name: "Повторить предпросмотр" }),
+    ),
+  );
+  expect(request.mock.calls[1][2]).toEqual({
+    csv: "csv",
+    protocol: { response_source: "human_reported" },
+  });
+  fireEvent.click(screen.getByRole("button", { name: "Выбрать другой файл" }));
+  expect(source.value).toBe("unknown");
+  expect((upload as HTMLInputElement).disabled).toBe(false);
 });
