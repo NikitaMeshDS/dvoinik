@@ -55,6 +55,7 @@ export default function ValidationPanel({
     return () => onDirtyChange?.(false);
   }, [preview, protocol, onDirtyChange]);
   const discard = () => {
+    setProtocol(({ response_source: _source, ...details }) => details);
     setPreview(null);
     setCsv("");
     setFilename("");
@@ -167,28 +168,22 @@ export default function ValidationPanel({
             {filename || "Выберите CSV опроса"}
           </strong>
           <span id={uploadId + "-hint"}>UTF-8 · до 5 МБ</span>
-          <span className="upload-button" aria-hidden="true">
-            Выбрать файл
-          </span>
+          {!preview && (
+            <span className="upload-button" aria-hidden="true">
+              Выбрать файл
+            </span>
+          )}
           <input
             className="visually-hidden"
             type="file"
             accept=".csv,text/csv"
             aria-label="CSV живого опроса"
             aria-describedby={uploadId + "-name " + uploadId + "-hint"}
-            disabled={busy}
+            disabled={busy || preview !== null}
             onChange={async (e) => {
               const file = e.target.files?.[0];
-              if (!file || busy) return;
+              if (!file || busy || preview) return;
               e.currentTarget.value = "";
-              if (
-                preview &&
-                !window.confirm(
-                  "Заменить несохранённый предпросмотр другим файлом?",
-                )
-              )
-                return;
-              setPreview(null);
               setSavedNotice("");
               setError("");
               setCsv("");

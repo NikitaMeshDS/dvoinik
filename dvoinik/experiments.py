@@ -674,10 +674,19 @@ def quality_status(record):
     covered = {(c["variant"], c["segment"]) for c in validation["cells"]}
     result = validation["result"]
     partial = expected != covered
+    source = (validation.get("protocol") or {}).get("response_source")
+    if source == "test_data":
+        kind, title = "test_comparison", "Сопоставлен с тестовыми данными"
+    elif partial:
+        kind, title = "partial_validation", "Частичное сравнение с опросом"
+    elif source == "human_reported":
+        kind, title = "validated", "Сопоставлен с ответами людей по данным исследователя"
+    else:
+        kind, title = "survey_comparison", "Сопоставлен с опросом без указанного источника"
     return {
-        "kind": "partial_validation" if partial else "validated",
-        "title": "Частичная проверка опросом" if partial else "Сопоставлен с живым опросом",
-        "detail": f"{result['survey_n']} ответов опроса; ошибка {result['mae_conversion'] * 100:.1f} п.п. "
-        + ("Не все варианты и сегменты проверены. " if partial else "")
-        + "Источник опроса предоставлен пользователем; это не гарантия качества прогноза.",
+        "kind": kind,
+        "title": title,
+        "detail": f"{result['survey_n']} оценок; ошибка {result['mae_conversion'] * 100:.1f} п.п. "
+        + ("Не все варианты и сегменты представлены. " if partial else "")
+        + "Сравнение само по себе не подтверждает качество прогноза.",
     }

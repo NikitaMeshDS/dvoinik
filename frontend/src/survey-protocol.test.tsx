@@ -162,6 +162,10 @@ it("keeps source details editable when discarding only the CSV preview", async (
       onExport={() => {}}
     />,
   );
+  const declaredSource = screen.getByLabelText(
+    "Источник оценок",
+  ) as HTMLSelectElement;
+  fireEvent.change(declaredSource, { target: { value: "human_reported" } });
   fireEvent.click(screen.getByText("Как собраны ответы"));
   fireEvent.change(screen.getByLabelText("Способ набора участников"), {
     target: { value: "Пилот университета" },
@@ -173,9 +177,13 @@ it("keeps source details editable when discarding only the CSV preview", async (
       target: { files: [file] },
     }),
   );
+  const upload = screen.getByLabelText("CSV живого опроса") as HTMLInputElement;
+  expect(upload.disabled).toBe(true);
   fireEvent.click(
     screen.getByRole("button", { name: "Отменить предпросмотр" }),
   );
+  expect(declaredSource.value).toBe("unknown");
+  expect(upload.disabled).toBe(false);
   const source = screen.getByLabelText(
     "Способ набора участников",
   ) as HTMLInputElement;

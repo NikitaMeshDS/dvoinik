@@ -203,7 +203,7 @@ def _checks(record) -> str:
     if validation:
         result = validation["result"]
         line = (
-            f"<li><b>Живой опрос:</b> {result['survey_n']} оценок, ошибка долей "
+            f"<li><b>Сравнение с загруженными оценками:</b> {result['survey_n']} оценок, ошибка долей "
             f"{_num(result['mae_conversion'] * 100)} п.п."
         )
         base = result.get("baseline")
@@ -212,7 +212,7 @@ def _checks(record) -> str:
                 f"; ошибка двойников {_num(base['twins_mae_variants'] * 100)} п.п., "
                 f"простого подхода {_num(base['baseline_mae_variants'] * 100)} п.п."
             )
-        lines.append(line + ". Источник ответов предоставлен пользователем.</li>")
+        lines.append(line + ". Приложение не проверяет происхождение ответов.</li>")
         if interval := result.get("mae_interval_95_pp"):
             low, high = interval
             lines.append(
