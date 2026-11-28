@@ -311,7 +311,7 @@ def normalize_protocol(protocol):
     """User-declared survey context; never inferred from response rows."""
     if protocol is None:
         return {}
-    fields = {"recruitment", "collected_from", "collected_to", "assignment", "notes"}
+    fields = {"recruitment", "collected_from", "collected_to", "assignment", "notes", "response_source"}
     if not isinstance(protocol, dict) or set(protocol) - fields:
         raise ValueError("Некорректные сведения о происхождении опроса.")
     cleaned = {}
@@ -336,6 +336,8 @@ def normalize_protocol(protocol):
                 raise ValueError("Некорректная дата сбора опроса.") from exc
         if key == "assignment" and value not in PROTOCOL_ASSIGNMENTS:
             raise ValueError("Неизвестный способ распределения вариантов.")
+        if key == "response_source" and value not in {"human_reported", "test_data"}:
+            raise ValueError("Неизвестный источник оценок.")
         cleaned[key] = value
     if cleaned.get("collected_from", "") > cleaned.get("collected_to", "9999-12-31"):
         raise ValueError("Начало сбора опроса не может быть позже окончания.")
