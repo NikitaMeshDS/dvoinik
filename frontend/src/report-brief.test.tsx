@@ -116,3 +116,43 @@ it.each(["failed", "missing"])(
     ).toBeTruthy();
   },
 );
+
+it("opens correction details instead of asking to rerun a fully covered report", () => {
+  const r = structuredClone(record);
+  r.mock = false;
+  r.report.C.inconsistent_n = 1;
+  show(r);
+  const brief = screen.getByRole("region", {
+    name: "Краткий итог исследования",
+  });
+  expect(
+    within(brief).getByText(
+      /Получены все оценки. Ответов с корректировкой — 1/,
+    ),
+  ).toBeTruthy();
+  expect(within(brief).queryByText(/55,5%/)).toBeNull();
+  expect(
+    screen.queryByRole("button", { name: "Проверить настройки запуска" }),
+  ).toBeNull();
+  fireEvent.click(
+    screen.getByRole("button", { name: "Посмотреть корректировки" }),
+  );
+  const notice = screen.getByRole("region", { name: "Корректировки ответов" });
+  expect(document.activeElement).toBe(notice);
+  expect(within(notice).getByText(/Вариант C: 1 из/)).toBeTruthy();
+});
+
+it("keeps recovery as the main action when corrections accompany missing responses", () => {
+  const r = structuredClone(record);
+  r.mock = false;
+  r.report.C.inconsistent_n = 1;
+  r.report.A.failed_n = 1;
+  show(r);
+  expect(
+    screen.getByRole("button", { name: "Проверить настройки запуска" }),
+  ).toBeTruthy();
+  expect(
+    screen.queryByRole("button", { name: "Посмотреть корректировки" }),
+  ).toBeNull();
+  expect(screen.getByText(/Вариант C: 1 из/)).toBeTruthy();
+});

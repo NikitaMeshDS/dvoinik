@@ -107,6 +107,7 @@ def test_deposit_survey_kit_has_one_form_per_offer_with_the_saved_terms(app):
         assert set(bundle.namelist()) == {
             "questionnaire-A.html",
             "questionnaire-B.html",
+            "digital-skill.html",
             "responses.csv",
             "README.txt",
             "research-plan.txt",
@@ -152,3 +153,138 @@ def test_rejects_invalid_survey_export_combinations(app, kind, format):
         ).status_code
         == 422
     )
+
+
+def test_senior_skill_survives_preview_and_import_without_changing_parent_totals(app):
+    from dvoinik.experiments import load_experiment
+    from dvoinik.reporting import export_json
+    from dvoinik.scenarios import SCENARIOS
+
+    client = login(app)
+    record = completed(client, start(client, scenario=SCENARIOS["senior_deposit"]).json()["id"])["record"]
+    kit = client.get(export(client, record, "survey-kit", "zip"))
+    with zipfile.ZipFile(io.BytesIO(kit.content)) as bundle:
+        skill_form = bundle.read("digital-skill.html").decode()
+        assert "Как вы пользуетесь мобильным банком" in skill_form
+        assert record["scenario"]["question"] not in skill_form
+        for variant in record["scenario"]["variants"]:
+            offer_form = bundle.read(f"questionnaire-{variant}.html").decode()
+            assert record["scenario"]["question"] in offer_form
+            assert "Как вы пользуетесь мобильным банком" not in offer_form
+        guide = bundle.read("README.txt").decode()
+        assert guide.index("digital-skill.html до назначения варианта") < guide.index("Случайно назначьте")
+        template = bundle.read("responses.csv").decode()
+        assert "digital_skill" in next(csv.reader(io.StringIO(template)))
+    csv_text = (
+        "segment,variant,decision,digital_skill\n"
+        "senior,A,1,independent\nsenior,A,0,assisted\nsenior,A,1,\n"
+        "senior,B,1,assisted\nsenior,B,0,offline\n"
+    )
+    endpoint = f"/api/experiments/{record['id']}/validation/preview"
+    preview = client.post(endpoint, json={"csv": csv_text})
+    assert preview.status_code == 200, preview.text
+    checked = preview.json()["record"]
+    result = checked["validation"]["result"]
+    assert result["survey_n"] == 5
+    assert result["digital_skill"]["missing"] == {"A": 1, "B": 0}
+    assert {
+        (row["variant"], row["skill"], row["n"], row["yes"]) for row in result["digital_skill"]["cells"]
+    } == {
+        ("A", "independent", 1, 1),
+        ("A", "assisted", 1, 0),
+        ("B", "assisted", 1, 1),
+        ("B", "offline", 1, 0),
+    }
+    assert load_experiment(export_json(checked))["validation"]["result"] == result
+    saved = client.put(endpoint.removesuffix("/preview"), json={"csv": csv_text, "base_validation": None})
+    assert saved.status_code == 200, saved.text
+    reopened = client.get(f"/api/experiments/{record['id']}").json()
+    assert reopened["validation"]["result"]["digital_skill"] == result["digital_skill"]
+    checked["validation"]["digital_skill_cells"][0]["n"] = 999
+    with pytest.raises(ValueError, match="не совпадают"):
+        load_experiment(export_json(checked))
+    invalid = client.post(endpoint, json={"csv": csv_text.replace("independent", "wrong")})
+    assert invalid.status_code == 422 and "digital_skill" in invalid.text
+
+
+def test_survey_preserves_completely_missing_skill_when_column_is_supplied(app):
+    from dvoinik.scenarios import SCENARIOS
+
+    client = login(app)
+    record = completed(client, start(client, scenario=SCENARIOS["senior_deposit"]).json()["id"])["record"]
+    endpoint = f"/api/experiments/{record['id']}/validation"
+    content = "segment,variant,decision,digital_skill\nsenior,A,1,\nsenior,B,0,\n"
+    response = client.put(endpoint, json={"csv": content, "base_validation": None})
+    assert response.status_code == 200
+    reopened = client.get(f"/api/experiments/{record['id']}").json()["validation"]
+    assert reopened["result"]["digital_skill"] == {
+        "cells": [],
+        "missing": {"A": 1, "B": 1},
+        "contrasts": [],
+    }
+
+
+@pytest.mark.parametrize(
+    "protocol,interval_expected",
+    [
+        ({"assignment": "random_one", "skill_timing": "before_assignment"}, True),
+        ({"assignment": "random_one", "skill_timing": "after_assignment"}, False),
+        ({"assignment": "random_one"}, False),
+        ({"assignment": "all_variants", "skill_timing": "before_assignment"}, False),
+    ],
+)
+def test_skill_contrast_intervals_require_independent_arms_and_pretreatment_skill(
+    app, protocol, interval_expected
+):
+    from dvoinik.experiments import load_experiment
+    from dvoinik.reporting import export_json
+    from dvoinik.scenarios import SCENARIOS
+
+    client = login(app)
+    record = completed(client, start(client, scenario=SCENARIOS["senior_deposit"]).json()["id"])["record"]
+    rows = [
+        f"senior,{variant},{int(i < yes)},assisted"
+        for variant, yes in [("A", 9), ("B", 3)]
+        for i in range(10)
+    ]
+    rows.append("senior,A,1,offline")
+    payload = {"csv": "segment,variant,decision,digital_skill\n" + "\n".join(rows), "protocol": protocol}
+    response = client.post(f"/api/experiments/{record['id']}/validation/preview", json=payload)
+    assert response.status_code == 200, response.text
+    checked = response.json()["record"]
+    digital = checked["validation"]["result"]["digital_skill"]
+    [contrast] = digital["contrasts"]
+    assert contrast["skill"] == "assisted" and contrast["pair"] == ["A", "B"]
+    assert contrast["gap_pp"] == pytest.approx(60)
+    if interval_expected:
+        assert contrast["interval_95_pp"] == pytest.approx([17.05, 80.90], abs=0.01)
+    else:
+        assert "interval_95_pp" not in contrast
+    restored = load_experiment(export_json(checked))["validation"]
+    assert restored["protocol"] == {"assignment": protocol["assignment"]}
+    assert restored.get("digital_skill_timing") == protocol.get("skill_timing")
+    assert restored["result"]["digital_skill"] == digital
+    metrics_link = client.post(
+        "/api/export",
+        json={
+            "record_id": record["id"],
+            "kind": "validation",
+            "format": "json",
+            "preview_id": response.json()["preview_id"],
+        },
+    ).json()["url"]
+    metrics = client.get(metrics_link).json()
+    assert metrics["digital_skill"] == digital
+    assert metrics.get("digital_skill_timing") == protocol.get("skill_timing")
+
+    padded = {**payload, "csv": payload["csv"].replace(",digital_skill\n", ", digital_skill \n", 1)}
+    preview = client.post(f"/api/experiments/{record['id']}/validation/preview", json=padded)
+    assert preview.status_code == 200
+    assert preview.json()["record"]["validation"]["result"]["digital_skill"] == digital
+
+    duplicated = {
+        **payload,
+        "csv": "segment,variant,decision,digital_skill, digital_skill\nsenior,A,1,independent,assisted\n",
+    }
+    invalid = client.post(f"/api/experiments/{record['id']}/validation/preview", json=duplicated)
+    assert invalid.status_code == 422 and "digital_skill" in invalid.text

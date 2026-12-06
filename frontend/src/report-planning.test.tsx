@@ -373,3 +373,71 @@ it("retains survey estimates and explains a mismatched baseline population", () 
   expect(screen.queryByText("Чья ошибка ниже в этой выборке")).toBeNull();
   expect(screen.getByText("50,0%")).toBeTruthy();
 });
+
+it("compares survey answers by senior digital skill and shows missing classifications", () => {
+  const result: ValidationResult = {
+    mae_conversion: 0,
+    spearman_variants: null,
+    winner_match: null,
+    survey_n: 10,
+    matched_cells: 2,
+    cells: [],
+    actual_winners: [],
+    predicted_winners: [],
+    digital_skill: {
+      cells: [
+        {
+          variant: "A",
+          skill: "assisted",
+          label: "Пользуюсь мобильным банком с помощью других людей",
+          n: 4,
+          yes: 3,
+        },
+        {
+          variant: "A",
+          skill: "independent",
+          label: "Пользуюсь мобильным банком самостоятельно",
+          n: 2,
+          yes: 2,
+        },
+        {
+          variant: "B",
+          skill: "independent",
+          label: "Пользуюсь мобильным банком самостоятельно",
+          n: 2,
+          yes: 1,
+        },
+      ],
+      missing: { A: 1, B: 1 },
+      contrasts: [
+        {
+          skill: "independent",
+          pair: ["A", "B"],
+          gap_pp: 50,
+          interval_95_pp: [-24, 91],
+        },
+      ],
+    },
+  };
+  render(<ValidationMetrics result={result} segments={{}} />);
+  const table = screen.getByRole("table", {
+    name: "Цифровой навык в опросе 60+",
+  });
+  const assisted = within(table).getByRole("row", {
+    name: /с помощью других людей/,
+  });
+  expect(within(assisted).getByText("3 из 4 (75,0%)")).toBeTruthy();
+  expect(within(assisted).getByText("—")).toBeTruthy();
+  const missing = within(table).getByRole("row", { name: /Навык не указан/ });
+  expect(within(missing).getAllByText("1")).toHaveLength(2);
+  const analysis = screen.getByRole("region", {
+    name: "Разница по цифровому навыку",
+  });
+  expect(within(analysis).getByText(/95% ДИ −24,0 … 91,0 п.п./)).toBeTruthy();
+  expect(
+    within(analysis).getByText(/Направление различия неопределённо/),
+  ).toBeTruthy();
+  expect(
+    within(analysis).getByText(/Для сравнения нужны ответы по обоим вариантам/),
+  ).toBeTruthy();
+});

@@ -1,4 +1,4 @@
-"""Подготовить случайную последовательность бланков A/B для опроса по вкладу."""
+"""Подготовить назначения A/B или сверить регистр выдачи для опроса по вкладу."""
 
 from __future__ import annotations
 
@@ -11,7 +11,7 @@ from io import StringIO
 from pathlib import Path
 from random import SystemRandom
 
-from dvoinik.validate import SurveyRates
+from dvoinik.validate import DIGITAL_SKILLS, SurveyRates
 
 
 def csv_rows(text, fields):
@@ -46,6 +46,7 @@ def reconcile(assignments_path, responses_path, groups, expected_sha256=None):
 
     seen = set()
     cells = defaultdict(lambda: [0, 0])
+    incomplete = {variant: defaultdict(int) for variant in counts}
     for line, (slot, group, decision) in csv_rows(
         responses_path.read_text(encoding="utf-8-sig"), ["slot", "segment", "decision"]
     ):
@@ -60,8 +61,10 @@ def reconcile(assignments_path, responses_path, groups, expected_sha256=None):
         counts[variant]["issued"] += 1
         if not decision:
             counts[variant]["missing"] += 1
+            incomplete[variant]["missing_" + (group or "unknown")] += 1
         elif not group:
             counts[variant]["unclassified"] += 1
+            incomplete[variant]["unclassified_" + decision] += 1
         else:
             counts[variant]["valid"] += 1
             cell = cells[variant, group]
@@ -72,14 +75,50 @@ def reconcile(assignments_path, responses_path, groups, expected_sha256=None):
     survey = SurveyRates(
         {key: yes / n for key, (yes, n) in cells.items()}, {key: n for key, (_, n) in cells.items()}
     )
-    return survey, {"assignments_sha256": checksum, "counts": counts}
+    return survey, {
+        "assignments_sha256": checksum,
+        "counts": counts,
+        "incomplete": {variant: dict(items) for variant, items in incomplete.items()},
+    }
+
+
+def print_issued_counts(counts):
+    for variant, values in counts.items():
+        print(
+            f"{variant} · выдано {values['issued']} из {values['planned']} · в анализе {values['valid']} · "
+            f"пропусков {values['missing']} · ответов без группы {values['unclassified']}"
+        )
 
 
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__, allow_abbrev=False)
-    parser.add_argument("--n-per-variant", type=int, required=True, help="Плановое число назначений на бланк")
-    parser.add_argument("--output", type=Path, required=True, help="Новый CSV со столбцами slot и variant")
+    mode = parser.add_mutually_exclusive_group(required=True)
+    mode.add_argument("--n-per-variant", type=int, help="Плановое число назначений на бланк")
+    mode.add_argument("--check-issued", type=Path, metavar="CSV", help="Сверить регистр выдачи")
+    parser.add_argument("--output", type=Path, help="Новый CSV со столбцами slot и variant")
+    parser.add_argument("--assignments", type=Path, help="Исходный список назначений для сверки")
+    parser.add_argument("--assignment-sha256", help="Зафиксированная контрольная сумма списка")
     args = parser.parse_args()
+    if args.check_issued is not None:
+        if args.assignments is None or args.assignment_sha256 is None or args.output is not None:
+            parser.error("--check-issued требует --assignments и --assignment-sha256, без --output.")
+        try:
+            _, audit = reconcile(args.assignments, args.check_issued, DIGITAL_SKILLS, args.assignment_sha256)
+        except (OSError, ValueError, csv.Error) as exc:
+            parser.error(str(exc))
+        counts = audit["counts"]
+        print(f"SHA-256 {audit['assignments_sha256']}")
+        print("Согласованная контрольная сумма совпала.")
+        print_issued_counts(counts)
+        next_slot = sum(values["issued"] for values in counts.values()) + 1
+        if next_slot <= sum(values["planned"] for values in counts.values()):
+            print(f"Следующая позиция по регистру: {next_slot}")
+        else:
+            print("По регистру все позиции выданы.")
+        return 0
+
+    if args.output is None or args.assignments is not None or args.assignment_sha256 is not None:
+        parser.error("--n-per-variant требует --output. Параметры сверки относятся к --check-issued.")
     if not 1 <= args.n_per_variant <= 10000:
         parser.error("--n-per-variant должен быть от 1 до 10 000.")
 

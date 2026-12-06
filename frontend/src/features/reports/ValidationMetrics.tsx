@@ -12,6 +12,7 @@ export default function ValidationMetrics({
   headingRef?: Ref<HTMLHeadingElement>;
 }) {
   const [selected, setSelected] = useState("");
+  const [selectedSkillPair, setSelectedSkillPair] = useState("");
   const segmentName = (sid: string) => segments[sid]?.name ?? sid;
   const availableSegments = [
     ...new Set(result.cells.map((cell) => cell.segment)),
@@ -23,6 +24,21 @@ export default function ValidationMetrics({
   const cells = result.cells
     .filter((cell) => !activeSegment || cell.segment === activeSegment)
     .sort((a, b) => b.error - a.error || b.survey_n - a.survey_n);
+  const skills = result.digital_skill;
+  const skillVariants = Object.keys(skills?.missing ?? {});
+  const skillLabels = new Map(
+    skills?.cells.map(({ skill, label }) => [skill, label]),
+  );
+  const skillPairs = [
+    ...new Set(skills?.contrasts?.map(({ pair }) => pair.join(" − "))),
+  ];
+  const activeSkillPair = skillPairs.includes(selectedSkillPair)
+    ? selectedSkillPair
+    : skillPairs[0];
+  const skillContrasts =
+    skills?.contrasts?.filter(
+      ({ pair }) => pair.join(" − ") === activeSkillPair,
+    ) ?? [];
   return (
     <>
       <h3 className="validation-metrics-heading" ref={headingRef} tabIndex={-1}>
@@ -67,6 +83,117 @@ export default function ValidationMetrics({
         Число оценок может отличаться от числа людей. Происхождение ответов
         подтверждает организатор опроса.
       </p>
+      {skills && (
+        <section
+          aria-labelledby="validation-digital-title"
+          className="survey-comparison"
+        >
+          <h3 id="validation-digital-title">Цифровой навык в опросе 60+</h3>
+          <p className="help">
+            Доли «да» рассчитаны по ответам с указанным навыком. Сравнивайте
+            варианты внутри группы и учитывайте число ответов. Общая оценка
+            симуляции остаётся на уровне сегмента 60+.
+          </p>
+          <div
+            className="table-scroll"
+            role="region"
+            aria-label="Ответы по цифровому навыку"
+            tabIndex={0}
+          >
+            <table
+              className="data-table"
+              aria-labelledby="validation-digital-title"
+            >
+              <thead>
+                <tr>
+                  <th scope="col">Группа</th>
+                  {skillVariants.map((variant) => (
+                    <th scope="col" key={variant}>
+                      Вариант {variant}
+                    </th>
+                  ))}
+                </tr>
+              </thead>
+              <tbody>
+                {[...skillLabels].map(([skill, label]) => (
+                  <tr key={skill}>
+                    <th scope="row">{label}</th>
+                    {skillVariants.map((variant) => {
+                      const cell = skills.cells.find(
+                        (item) =>
+                          item.variant === variant && item.skill === skill,
+                      );
+                      return (
+                        <td key={variant}>
+                          {cell
+                            ? `${cell.yes} из ${cell.n} (${percent(cell.yes / cell.n)})`
+                            : "—"}
+                        </td>
+                      );
+                    })}
+                  </tr>
+                ))}
+                <tr>
+                  <th scope="row">Навык не указан</th>
+                  {skillVariants.map((variant) => (
+                    <td key={variant}>{skills.missing[variant]}</td>
+                  ))}
+                </tr>
+              </tbody>
+            </table>
+          </div>
+          {activeSkillPair && (
+            <section
+              className="segment-survey-comparison"
+              aria-label="Разница по цифровому навыку"
+            >
+              <h4>Разница {activeSkillPair} в доле «да»</h4>
+              {skillPairs.length > 1 && (
+                <label className="field">
+                  <span>Пара вариантов для сравнения по навыку</span>
+                  <select
+                    value={activeSkillPair}
+                    onChange={(event) =>
+                      setSelectedSkillPair(event.target.value)
+                    }
+                  >
+                    {skillPairs.map((pair) => (
+                      <option key={pair}>{pair}</option>
+                    ))}
+                  </select>
+                </label>
+              )}
+              <ul>
+                {[...skillLabels].map(([skill, label]) => {
+                  const contrast = skillContrasts.find(
+                    (row) => row.skill === skill,
+                  );
+                  const interval = contrast?.interval_95_pp;
+                  return (
+                    <li key={skill}>
+                      <strong>{label}.</strong>{" "}
+                      {contrast
+                        ? `${decimal(contrast.gap_pp)} п.п.`
+                        : "Для сравнения нужны ответы по обоим вариантам."}{" "}
+                      {interval &&
+                        `95% ДИ ${interval.map((value) => decimal(value)).join(" … ")} п.п. `}
+                      {interval &&
+                        interval[0] <= 0 &&
+                        interval[1] >= 0 &&
+                        "Направление различия неопределённо."}
+                    </li>
+                  );
+                })}
+              </ul>
+              <p className="help">
+                {skillContrasts.some((row) => row.interval_95_pp)
+                  ? "Интервалы показаны по отдельным группам и парам. Проверьте пропуски и условия сбора перед выводом."
+                  : "Описательное сравнение. Для интервала укажите случайное назначение одного варианта и замер навыка до распределения."}
+              </p>
+            </section>
+          )}
+        </section>
+      )}
       {result.baseline_unavailable && (
         <Notice>
           <strong>Ошибки двух подходов пока нельзя сопоставить.</strong>{" "}

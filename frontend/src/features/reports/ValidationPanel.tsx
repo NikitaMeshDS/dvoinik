@@ -64,10 +64,17 @@ export default function ValidationPanel({
     );
     return () => onDirtyChange?.(false);
   }, [preview, csv, protocol, onDirtyChange]);
-  const clearSource = () =>
-    setProtocol(({ response_source: _source, ...details }) => details);
+  const clearFileProtocol = () =>
+    setProtocol(
+      ({
+        response_source: _source,
+        assignment: _assignment,
+        skill_timing: _timing,
+        ...details
+      }) => details,
+    );
   const discard = () => {
-    clearSource();
+    clearFileProtocol();
     setPreview(null);
     setCsv("");
     setFilename("");
@@ -173,10 +180,17 @@ export default function ValidationPanel({
           decision — 0 (нет) или 1 (да). Заполните шаблон настоящими ответами,
           удалите незаполненные строки и не добавляйте персональные данные.
         </p>
+        {!!record.scenario.population.senior && (
+          <p className="help">
+            Для группы 60+ поле <code>digital_skill</code> необязательно. Коды
+            указаны в комплекте опроса.
+          </p>
+        )}
         <ProtocolEditor
           value={protocol}
           onChange={setProtocol}
           disabled={busy || preview !== null}
+          askSkillTiming={!!record.scenario.population.senior}
         />
         <label className="upload-area">
           <ClipboardCheck size={24} />
@@ -206,7 +220,7 @@ export default function ValidationPanel({
               setCsv("");
               setFilename(file.name);
               if (file.size > 5 * 1024 * 1024) {
-                clearSource();
+                clearFileProtocol();
                 setError("Максимальный размер CSV — 5 МБ.");
                 return;
               }
@@ -214,14 +228,14 @@ export default function ValidationPanel({
               try {
                 const content = await file.text();
                 if (!content.trim()) {
-                  clearSource();
+                  clearFileProtocol();
                   setError("Файл CSV пуст.");
                   return;
                 }
                 setCsv(content);
                 await inspect(content);
               } catch {
-                clearSource();
+                clearFileProtocol();
                 setError("Не удалось прочитать CSV. Выберите файл ещё раз.");
               } finally {
                 setPhase(null);
@@ -293,7 +307,10 @@ export default function ValidationPanel({
                 </button>
               </Notice>
             )}
-            <ProtocolSummary protocol={preview.record.validation!.protocol} />
+            <ProtocolSummary
+              protocol={preview.record.validation!.protocol}
+              skillTiming={preview.record.validation!.digital_skill_timing}
+            />
             <SurveyCoverage
               record={record}
               result={preview.record.validation!.result}
@@ -328,7 +345,10 @@ export default function ValidationPanel({
               Сохранено {date(record.validation.created_at)} · ответы
               предоставлены пользователем.
             </p>
-            <ProtocolSummary protocol={record.validation.protocol} />
+            <ProtocolSummary
+              protocol={record.validation.protocol}
+              skillTiming={record.validation.digital_skill_timing}
+            />
             <SurveyCoverage
               record={record}
               result={record.validation.result}

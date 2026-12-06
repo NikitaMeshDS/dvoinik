@@ -53,8 +53,10 @@ export default function SurveyPreparation({
           </h2>
           <p>
             Готовые материалы по этому снимку: тот же вопрос и те же условия,
-            без результатов симуляции для респондентов. Участнику отправьте
-            только назначенный бланк.
+            без результатов симуляции для респондентов.{" "}
+            {record.scenario.population.senior
+              ? "У участников 60+ сначала спросите о цифровом навыке отдельным бланком. Затем назначьте вариант и покажите только его."
+              : "Участнику покажите только назначенный бланк."}
           </p>
         </div>
         <Button kind="primary" disabled={busy || !covered} onClick={exportKit}>
@@ -67,14 +69,22 @@ export default function SurveyPreparation({
           <FileText size={21} />
           <div>
             <strong>Бланки по вариантам</strong>
-            <span>Отдельный HTML для каждого предложения</span>
+            <span>
+              {record.scenario.population.senior
+                ? "HTML для каждого предложения и отдельный вопрос о цифровом навыке"
+                : "Отдельный HTML для каждого предложения"}
+            </span>
           </div>
         </li>
         <li>
           <FileSpreadsheet size={21} />
           <div>
             <strong>Шаблон ответов</strong>
-            <span>CSV с пустыми решениями</span>
+            <span>
+              {record.scenario.population.senior
+                ? "CSV с пустыми ответами и полем цифрового навыка"
+                : "CSV с пустыми решениями"}
+            </span>
           </div>
         </li>
         <li>

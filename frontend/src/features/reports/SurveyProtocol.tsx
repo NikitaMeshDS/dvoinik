@@ -6,8 +6,22 @@ const ASSIGNMENTS = {
   one_nonrandom: "Одно предложение без случайного распределения",
   all_variants: "Каждый участник оценивал все предложения",
 };
-export function ProtocolSummary({ protocol }: { protocol?: SurveyProtocol }) {
-  if (!protocol || !Object.values(protocol).some((v) => v && v !== "unknown"))
+const SKILL_TIMINGS = {
+  unknown: "Не указано",
+  before_assignment: "До распределения по вариантам",
+  after_assignment: "После распределения по вариантам",
+};
+export function ProtocolSummary({
+  protocol,
+  skillTiming = protocol?.skill_timing,
+}: {
+  protocol?: SurveyProtocol;
+  skillTiming?: SurveyProtocol["skill_timing"];
+}) {
+  if (
+    !skillTiming &&
+    !Object.values(protocol ?? {}).some((v) => v && v !== "unknown")
+  )
     return (
       <p className="help">
         Сведения о сборе ответов не сохранены. Источник, период и распределение
@@ -24,15 +38,21 @@ export function ProtocolSummary({ protocol }: { protocol?: SurveyProtocol }) {
         <dt>Источник оценок</dt>
         <dd>{surveySourceLabel(protocol)}</dd>
         <dt>Способ набора</dt>
-        <dd>{protocol.recruitment || "Не указан"}</dd>
+        <dd>{protocol?.recruitment || "Не указан"}</dd>
         <dt>Период сбора</dt>
         <dd>
-          {protocol.collected_from || "Начало не указано"} —{" "}
-          {protocol.collected_to || "Окончание не указано"}
+          {protocol?.collected_from || "Начало не указано"} —{" "}
+          {protocol?.collected_to || "Окончание не указано"}
         </dd>
         <dt>Распределение предложений</dt>
-        <dd>{ASSIGNMENTS[protocol.assignment ?? "unknown"]}</dd>
-        {protocol.notes && (
+        <dd>{ASSIGNMENTS[protocol?.assignment ?? "unknown"]}</dd>
+        {skillTiming && (
+          <>
+            <dt>Когда измерили цифровой навык</dt>
+            <dd>{SKILL_TIMINGS[skillTiming]}</dd>
+          </>
+        )}
+        {protocol?.notes && (
           <>
             <dt>Примечание исследователя</dt>
             <dd>{protocol.notes}</dd>
@@ -50,10 +70,12 @@ export default function ProtocolEditor({
   value,
   onChange,
   disabled,
+  askSkillTiming = false,
 }: {
   value: SurveyProtocol;
   onChange: (value: SurveyProtocol) => void;
   disabled: boolean;
+  askSkillTiming?: boolean;
 }) {
   const patch = (field: keyof SurveyProtocol, text: string) => {
     const next = { ...value };
@@ -129,6 +151,23 @@ export default function ProtocolEditor({
               />
             </label>
           </div>
+          {askSkillTiming && (
+            <label className="field">
+              <span>Когда измерили цифровой навык</span>
+              <select
+                aria-label="Когда измерили цифровой навык"
+                value={value.skill_timing ?? "unknown"}
+                disabled={disabled}
+                onChange={(e) => patch("skill_timing", e.target.value)}
+              >
+                {Object.entries(SKILL_TIMINGS).map(([v, label]) => (
+                  <option key={v} value={v}>
+                    {label}
+                  </option>
+                ))}
+              </select>
+            </label>
+          )}
           <label className="field">
             <span>Примечание к исследованию</span>
             <textarea

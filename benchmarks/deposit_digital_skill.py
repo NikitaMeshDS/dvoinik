@@ -15,12 +15,12 @@ from statistics import mean
 import openai
 
 from benchmark import _probability
-from benchmarks.deposit_assignments import reconcile
+from benchmarks.deposit_assignments import print_issued_counts, reconcile
 from context_study import OFFERS, SYSTEM, message
 from dvoinik import engine, llm_json
 from dvoinik.population import DIGITAL, DIGITAL_LABEL, build_population
 from dvoinik.report_stats import difference_interval_95_pp
-from dvoinik.validate import load_survey
+from dvoinik.validate import allows_digital_skill_intervals, load_survey
 
 QUESTION = "Если бы у вас была нужная сумма, заинтересовал бы вас этот вклад?"
 FORMAT = (
@@ -151,7 +151,7 @@ def baseline_rates(baseline, model):
     return rates
 
 
-def compare(report, survey, baseline=None):
+def compare(report, survey, baseline=None, *, with_intervals=False):
     if any(group not in GROUPS or variant not in OFFERS for variant, group in survey):
         raise ValueError("В опросе допустимы варианты A/B и сегменты independent, assisted, offline.")
     modes = MODES + ("simple_prompt",) if baseline is not None else MODES
@@ -187,18 +187,73 @@ def compare(report, survey, baseline=None):
                 for mode in modes
             }
             cells["gap_a_minus_b_pp"] = {"survey": observed_gap, **model_gaps}
-            a, b = cells["A"], cells["B"]
-            low, high = difference_interval_95_pp(a["yes"], a["n"], b["yes"], b["n"])
-            cells["survey_gap_interval_95_pp"] = [low, high]
-            cells["survey_gap_direction"] = "A" if low > 0 else "B" if high < 0 else "uncertain"
-            cells["model_direction_match"] = {
-                mode: (gap > 0) == (observed_gap > 0) if gap and (low > 0 or high < 0) else None
-                for mode, gap in model_gaps.items()
-            }
+            if with_intervals:
+                a, b = cells["A"], cells["B"]
+                low, high = difference_interval_95_pp(a["yes"], a["n"], b["yes"], b["n"])
+                cells["survey_gap_interval_95_pp"] = [low, high]
+                cells["survey_gap_direction"] = "A" if low > 0 else "B" if high < 0 else "uncertain"
+                cells["model_direction_match"] = {
+                    mode: (gap > 0) == (observed_gap > 0) if gap and (low > 0 or high < 0) else None
+                    for mode, gap in model_gaps.items()
+                }
             cells["gap_a_minus_b_error_pp"] = {
                 mode: abs(gap - observed_gap) if gap is not None else None for mode, gap in model_gaps.items()
             }
     return groups
+
+
+def _assisted_gap_extremes(cells, incomplete):
+    extremes = {}
+    for arm in OFFERS:
+        counts = incomplete[arm]
+        missing = counts.get("missing_assisted", 0) + counts.get("missing_unknown", 0)
+        extra_no = missing + counts.get("unclassified_0", 0)
+        extra_yes = missing + counts.get("unclassified_1", 0)
+        cell = cells[arm]
+        extremes[arm] = (
+            cell["yes"] / (cell["n"] + extra_no),
+            (cell["yes"] + extra_yes) / (cell["n"] + extra_yes),
+        )
+    a, b = extremes["A"], extremes["B"]
+    return 100 * (a[0] - b[1]), 100 * (a[1] - b[0])
+
+
+def primary_forecast_comparison(comparison, audit=None):
+    """Compare fixed forecasts on the prespecified assisted-group contrast."""
+    cells = comparison.get("assisted", {})
+    gaps = cells.get("gap_a_minus_b_pp", {})
+    observed_interval = cells.get("survey_gap_interval_95_pp")
+    twin, baseline = gaps.get("with_skill"), gaps.get("simple_prompt")
+    if observed_interval is None or twin is None or baseline is None:
+        return None
+
+    def gain(observed):
+        return abs(observed - baseline) - abs(observed - twin)
+
+    low, high = sorted(gain(edge) for edge in observed_interval)
+    incomplete = (audit or {}).get("incomplete")
+    sensitivity = (
+        sorted(gain(edge) for edge in _assisted_gap_extremes(cells, incomplete))
+        if incomplete is not None
+        else None
+    )
+    decision_low = min(low, sensitivity[0]) if sensitivity is not None else low
+    decision_high = max(high, sensitivity[1]) if sensitivity is not None else high
+    minimum = 5
+    outcome = "inconclusive"
+    if decision_low > minimum:
+        outcome = "with_skill"
+    elif decision_high < -minimum:
+        outcome = "simple_prompt"
+    return {
+        "group": "assisted",
+        "min_gain_pp": minimum,
+        "gain_pp": gain(gaps["survey"]),
+        "gain_interval_95_pp": [low, high],
+        "missing_sensitivity": "checked" if sensitivity is not None else "unavailable",
+        "sensitivity_gain_interval_pp": sensitivity,
+        "outcome": outcome,
+    }
 
 
 def survey_coverage(comparison):
@@ -240,6 +295,8 @@ def summary_markdown(report):
         return f"{cell['yes']}/{cell['n']} ({number(100 * cell['yes_share'], '.1f')}%)"
 
     coverage = report["human_coverage"]
+    protocol = report.get("survey_protocol") or {}
+    with_intervals = allows_digital_skill_intervals(protocol.get("assignment"), protocol.get("skill_timing"))
     lines = ["# Опрос по вкладу для участников 60+", ""]
     if report["survey_input_kind"] == "rehearsal":
         lines += ["**Репетиция. Синтетические данные.**", ""]
@@ -254,6 +311,17 @@ def summary_markdown(report):
         f"{coverage['expected_cells']} сочетаний группы и варианта.",
         "",
     ]
+    if with_intervals:
+        lines += [
+            "По протоколу каждый участник случайно получил один вариант. Навык измерили до назначения.",
+            "",
+        ]
+    else:
+        lines += [
+            "Только описательное сравнение. Для интервалов нужны сведения о случайном назначении одного "
+            "варианта на участника и замере навыка до назначения.",
+            "",
+        ]
     audit = report.get("assignment_reconciliation")
     if audit:
         lines += [
@@ -280,14 +348,13 @@ def summary_markdown(report):
     ]
     for group, label in labels.items():
         cells = report["human_comparison"].get(group, {})
-        interval = cells.get("survey_gap_interval_95_pp")
-        gap = "—"
+        interval = cells.get("survey_gap_interval_95_pp") if with_intervals else None
+        gap = number(cells.get("gap_a_minus_b_pp", {}).get("survey"), "+.1f")
         if interval is not None:
             low, high = interval
-            observed = cells["gap_a_minus_b_pp"]["survey"]
-            gap = f"{number(observed, '+.1f')} [{number(low, '+.1f')} … {number(high, '+.1f')}]"
+            gap = f"{gap} [{number(low, '+.1f')} … {number(high, '+.1f')}]"
         errors = cells.get("gap_a_minus_b_error_pp", {})
-        direction = directions.get(cells.get("survey_gap_direction"), "—")
+        direction = directions.get(cells.get("survey_gap_direction"), "—") if interval is not None else "—"
         lines.append(
             f"| {label} | {answers(cells.get('A'))} | {answers(cells.get('B'))} | {gap} | {direction} | "
             f"{number(errors.get('with_skill'), '.1f')} | {number(errors.get('simple_prompt'), '.1f')} |"
@@ -298,6 +365,35 @@ def summary_markdown(report):
         "При интервале, включающем ноль, направление остаётся неопределённым.",
         "",
     ]
+    lines += ["## Основное сравнение прогнозов", ""]
+    primary = primary_forecast_comparison(report["human_comparison"], audit) if with_intervals else None
+    if not with_intervals:
+        lines += ["Для вывода о выигрыше прогноза должны быть подтверждены условия расчёта интервалов.", ""]
+    elif primary is None:
+        lines += ["Для вывода нужны ответы по обоим каналам в группе «С помощью» и оба прогноза.", ""]
+    else:
+        conclusions = {
+            "with_skill": "Меньшая ошибка у двойников.",
+            "simple_prompt": "Меньшая ошибка у простого промпта.",
+            "inconclusive": "Убедительный выигрыш по выбранному порогу не установлен.",
+        }
+        low, high = primary["gain_interval_95_pp"]
+        point = number(primary["gain_pp"], "+.1f")
+        lines += [
+            f"Группа «С помощью». Разность ошибок (простой промпт минус двойники) — {point} п. п. "
+            f"95% ДИ [{number(low, '+.1f')} … {number(high, '+.1f')}].",
+            f"{conclusions[primary['outcome']]} Предложенный порог — {primary['min_gain_pp']} п. п.",
+            "",
+        ]
+        sensitivity = primary["sensitivity_gain_interval_pp"]
+        if sensitivity is None:
+            lines += ["Вывод предварительный. Для оценки пропусков нужен регистр выдачи.", ""]
+        else:
+            lower, upper = [number(edge, "+.1f") for edge in sensitivity]
+            lines += [f"При крайних сценариях по регистру выигрыш лежит от {lower} до {upper} п. п.", ""]
+            minimum = primary["min_gain_pp"]
+            if (low > minimum >= sensitivity[0]) or (high < -minimum <= sensitivity[1]):
+                lines += ["Пропуски могут изменить вывод о выигрыше прогноза.", ""]
     return "\n".join(lines)
 
 
@@ -318,6 +414,16 @@ def main():
     )
     parser.add_argument("--compare", type=Path)
     parser.add_argument("--survey", type=Path)
+    parser.add_argument(
+        "--assignment",
+        choices=("random_one", "one_nonrandom", "all_variants"),
+        help="Фактический способ назначения вариантов в опросе",
+    )
+    parser.add_argument(
+        "--skill-timing",
+        choices=("before_assignment", "after_assignment"),
+        help="Когда оценили цифровой навык относительно назначения варианта",
+    )
     parser.add_argument("--baseline", type=Path, help="Зафиксированные оценки простого промпта")
     parser.add_argument("--assignments", type=Path, help="Список назначений для опроса с колонкой slot")
     parser.add_argument("--assignment-sha256", help="Контрольная сумма согласованного списка назначений")
@@ -337,6 +443,8 @@ def main():
                 args.baseline,
                 args.assignments,
                 args.assignment_sha256,
+                args.assignment,
+                args.skill_timing,
                 args.output,
                 args.rehearsal,
                 args.channel_preference,
@@ -372,6 +480,8 @@ def main():
         parser.error("--assignment-sha256 требует --assignments.")
     if (args.summary or args.rehearsal) and not args.compare:
         parser.error("--summary и --rehearsal требуют --compare и --survey.")
+    if (args.assignment or args.skill_timing) and not args.compare:
+        parser.error("--assignment и --skill-timing требуют --compare и --survey.")
     if args.compare:
         inputs = (args.compare, args.survey, args.baseline, args.assignments)
         input_paths = {path.resolve() for path in inputs if path is not None}
@@ -396,16 +506,25 @@ def main():
                 parser.error(str(exc))
             report["simple_prompt_baseline"] = source
         report.pop("assignment_reconciliation", None)
+        report["survey_protocol"] = {
+            key: value
+            for key, value in {"assignment": args.assignment, "skill_timing": args.skill_timing}.items()
+            if value is not None
+        }
+        with_intervals = allows_digital_skill_intervals(args.assignment, args.skill_timing)
         try:
             if args.assignments:
                 survey, audit = reconcile(args.assignments, args.survey, GROUPS, args.assignment_sha256)
                 report["assignment_reconciliation"] = audit
             else:
                 survey = load_survey(args.survey)
-            report["human_comparison"] = compare(report, survey, baseline)
+            report["human_comparison"] = compare(report, survey, baseline, with_intervals=with_intervals)
         except (OSError, ValueError, csv.Error) as exc:
             parser.error(str(exc))
         report["human_coverage"] = survey_coverage(report["human_comparison"])
+        report["primary_forecast_comparison"] = primary_forecast_comparison(
+            report["human_comparison"], report.get("assignment_reconciliation")
+        )
         report["survey_input_kind"] = "rehearsal" if args.rehearsal else "csv"
     else:
         model = os.getenv("LLM_MODEL")
@@ -452,15 +571,13 @@ def main():
             f"Сопоставимо групп с обоими каналами: {len(coverage['paired_groups'])}/{len(GROUPS)}."
         )
         if "assignment_reconciliation" in report:
-            for variant, counts in report["assignment_reconciliation"]["counts"].items():
-                print(
-                    f"{variant} · выдано {counts['issued']} из {counts['planned']} · в анализе {counts['valid']} · "
-                    f"пропусков {counts['missing']} · ответов без группы {counts['unclassified']}"
-                )
+            print_issued_counts(report["assignment_reconciliation"]["counts"])
         for group, cells in report["human_comparison"].items():
+            if "gap_a_minus_b_pp" not in cells:
+                continue
+            gap = cells["gap_a_minus_b_pp"]["survey"]
             if "survey_gap_interval_95_pp" in cells:
                 low, high = cells["survey_gap_interval_95_pp"]
-                gap = cells["gap_a_minus_b_pp"]["survey"]
                 direction = cells["survey_gap_direction"]
                 note = (
                     "направление неопределённо"
@@ -468,6 +585,8 @@ def main():
                     else f"выше доля «да» у {direction}"
                 )
                 print(f"{group} · A − B {gap:+.1f} п. п. · 95% ДИ [{low:+.1f}, {high:+.1f}] · {note}")
+            else:
+                print(f"{group} · A − B {gap:+.1f} п. п. · описательное сравнение")
     return 0 if report["matched_n"] else 1
 
 

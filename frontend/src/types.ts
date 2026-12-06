@@ -120,6 +120,22 @@ export type ValidationResult = {
   matched_cells: number;
   cells: ValidationCell[];
   segment_contrasts?: SurveyContrast[];
+  digital_skill?: {
+    cells: {
+      variant: string;
+      skill: string;
+      label: string;
+      n: number;
+      yes: number;
+    }[];
+    missing: Record<string, number>;
+    contrasts?: {
+      skill: string;
+      pair: [string, string];
+      gap_pp: number;
+      interval_95_pp?: [number, number];
+    }[];
+  };
   actual_winners: string[];
   predicted_winners: string[];
   baseline_unavailable?: "unknown_population" | "different_population";
@@ -143,10 +159,12 @@ export type SurveyProtocol = {
   collected_from?: string;
   collected_to?: string;
   assignment?: "unknown" | "random_one" | "one_nonrandom" | "all_variants";
+  skill_timing?: "before_assignment" | "after_assignment";
   notes?: string;
 };
 export type Validation = {
   protocol?: SurveyProtocol;
+  digital_skill_timing?: SurveyProtocol["skill_timing"];
   created_at: string;
   cells: { variant: string; segment: string; n: number; yes: number }[];
   result: ValidationResult;

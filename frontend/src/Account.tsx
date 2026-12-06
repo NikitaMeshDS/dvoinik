@@ -46,7 +46,7 @@ export function Login({
             Объяснения, с которыми можно работать.
           </p>
         </div>
-        <small>Двойник · MISIS X</small>
+        <small>Двойник · синтетическая аудитория</small>
       </section>
       <section className="login-form">
         <form onSubmit={submit}>

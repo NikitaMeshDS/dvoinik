@@ -14,6 +14,7 @@ REPORT = (
     / "2026-11-20"
     / "deposit-digital-skill-4b.json"
 )
+RANDOM_PRE_MEASURED = ("--assignment", "random_one", "--skill-timing", "before_assignment")
 
 
 def compare_csv(tmp_path, monkeypatch, rows, report_path=REPORT, extra_args=()):
@@ -46,6 +47,7 @@ def test_partial_survey_discloses_coverage_and_keeps_only_supported_comparisons(
         tmp_path,
         monkeypatch,
         "A,independent,1\nA,independent,0\nB,independent,1\nA,assisted,0\n",
+        extra_args=RANDOM_PRE_MEASURED,
     )
     coverage = result["human_coverage"]
     assert coverage["survey_n"] == 4
@@ -126,13 +128,54 @@ def test_survey_gap_matches_newcombe_published_example(tmp_path, monkeypatch):
     # Table II(b), method 10: 9/10 versus 3/10.
     rows = "A,independent,1\n" * 9 + "A,independent,0\n"
     rows += "B,independent,1\n" * 3 + "B,independent,0\n" * 7
-    result = compare_csv(tmp_path, monkeypatch, rows)
+    result = compare_csv(tmp_path, monkeypatch, rows, extra_args=RANDOM_PRE_MEASURED)
     cells = result["human_comparison"]["independent"]
     assert cells["A"]["yes"] == 9 and cells["B"]["yes"] == 3
     assert cells["survey_gap_interval_95_pp"] == pytest.approx([17.05, 80.90], abs=0.01)
     assert cells["survey_gap_direction"] == "A"
     assert cells["model_direction_match"]["with_skill"] is True
     assert cells["model_direction_match"]["without_skill"] is False
+
+
+@pytest.mark.parametrize(
+    "protocol",
+    [
+        (),
+        ("--assignment", "random_one"),
+        ("--assignment", "random_one", "--skill-timing", "after_assignment"),
+        ("--assignment", "all_variants", "--skill-timing", "before_assignment"),
+    ],
+)
+def test_unconfirmed_design_keeps_only_descriptive_results(tmp_path, monkeypatch, capsys, protocol):
+    baseline = REPORT.parent.parent / "2026-11-23" / "deposit-simple-prompt-4b.json"
+    summary = tmp_path / "descriptive.md"
+    result = compare_csv(
+        tmp_path,
+        monkeypatch,
+        "A,assisted,0\nB,assisted,1\n",
+        extra_args=("--baseline", str(baseline), "--summary", str(summary), *protocol),
+    )
+    cells = result["human_comparison"]["assisted"]
+    assert cells["gap_a_minus_b_pp"]["survey"] == -100
+    assert "survey_gap_interval_95_pp" not in cells
+    assert "model_direction_match" not in cells
+    assert result["primary_forecast_comparison"] is None
+    assert "−100,0" in summary.read_text(encoding="utf-8")
+    assert "описательное сравнение" in capsys.readouterr().out
+
+
+def test_old_summary_does_not_repeat_an_interval_with_unknown_protocol(tmp_path, monkeypatch):
+    result = compare_csv(
+        tmp_path,
+        monkeypatch,
+        "A,assisted,0\nB,assisted,1\n",
+        extra_args=RANDOM_PRE_MEASURED,
+    )
+    assert result.pop("survey_protocol") == {"assignment": "random_one", "skill_timing": "before_assignment"}
+    text = deposit_digital_skill.summary_markdown(result)
+    assert "−100,0 [" not in text
+    assert "−100,0" in text
+    assert "Только описательное сравнение" in text
 
 
 def test_slot_log_reconciles_variants_and_preserves_missing_answers(tmp_path, monkeypatch):
@@ -195,7 +238,14 @@ def test_pilot_summary_marks_rehearsal_and_keeps_missing_groups_visible(tmp_path
         tmp_path,
         monkeypatch,
         "1,assisted,1\n2,assisted,0\n3,,\n",
-        extra_args=("--assignments", str(assignments), "--summary", str(summary), "--rehearsal"),
+        extra_args=(
+            "--assignments",
+            str(assignments),
+            "--summary",
+            str(summary),
+            "--rehearsal",
+            *RANDOM_PRE_MEASURED,
+        ),
     )
 
     text = summary.read_text(encoding="utf-8")
@@ -245,3 +295,89 @@ def test_reanalysis_cannot_drop_rehearsal_label_from_saved_comparison(tmp_path, 
     assert exc.value.code == 2
     assert "--rehearsal" in capsys.readouterr().err
     assert not output.exists()
+
+
+@pytest.mark.parametrize(
+    "a_yes,b_yes,outcome",
+    [(20, 70, "with_skill"), (75, 35, "simple_prompt"), (50, 50, "inconclusive")],
+)
+def test_primary_forecast_comparison_reports_interval_and_outcome(
+    tmp_path, monkeypatch, a_yes, b_yes, outcome
+):
+    baseline = REPORT.parent.parent / "2026-11-23" / "deposit-simple-prompt-4b.json"
+    summary = tmp_path / "primary.md"
+    rows = "".join(
+        f"{variant},assisted,{int(i < yes)}\n"
+        for variant, yes in (("A", a_yes), ("B", b_yes))
+        for i in range(100)
+    )
+    result = compare_csv(
+        tmp_path,
+        monkeypatch,
+        rows,
+        extra_args=(
+            "--baseline",
+            str(baseline),
+            "--summary",
+            str(summary),
+            "--rehearsal",
+            *RANDOM_PRE_MEASURED,
+        ),
+    )
+    primary = result["primary_forecast_comparison"]
+    assert primary["outcome"] == outcome
+    assert primary["missing_sensitivity"] == "unavailable"
+    assert primary["min_gain_pp"] == 5
+    error_low, error_high = primary["gain_interval_95_pp"]
+    assert error_low <= primary["gain_pp"] <= error_high
+    assert "Основное сравнение прогнозов" in summary.read_text(encoding="utf-8")
+
+
+@pytest.mark.parametrize("with_missing", [True, False])
+def test_assignment_audit_can_stop_a_fragile_forecast_win(tmp_path, monkeypatch, with_missing):
+    baseline = REPORT.parent.parent / "2026-11-23" / "deposit-simple-prompt-4b.json"
+    assignments = tmp_path / "assignments.csv"
+    rows = []
+    slots = []
+    for arm, yes in (("A", 20), ("B", 70)):
+        for i in range(200 if with_missing else 100):
+            slot = len(slots) + 1
+            slots.append(f"{slot},{arm}\n")
+            rows.append(f"{slot},assisted,{int(i < yes) if i < 100 else ''}\n")
+    assignments.write_text("slot,variant\n" + "".join(slots), encoding="utf-8")
+    result = compare_csv(
+        tmp_path,
+        monkeypatch,
+        "".join(rows),
+        extra_args=("--baseline", str(baseline), "--assignments", str(assignments), *RANDOM_PRE_MEASURED),
+    )
+    primary = result["primary_forecast_comparison"]
+    assert primary["missing_sensitivity"] == "checked"
+    assert primary["outcome"] == ("inconclusive" if with_missing else "with_skill")
+    if with_missing:
+        low, high = primary["sensitivity_gain_interval_pp"]
+        assert low < -5 and high > 5
+        assert "Пропуски могут изменить вывод" in deposit_digital_skill.summary_markdown(result)
+
+
+@pytest.mark.parametrize(
+    "interval, expected_gain_interval, outcome",
+    [
+        ((-10, 2), (-1.5, 22.5), "inconclusive"),
+        ((-10, -1.25), (5, 22.5), "inconclusive"),
+        ((-10, -1.5), (5.5, 22.5), "with_skill"),
+        ((3.75, 10), (-17.5, -5), "inconclusive"),
+        ((4, 10), (-17.5, -5.5), "simple_prompt"),
+    ],
+)
+def test_primary_forecast_comparison_uses_strict_gain_threshold(interval, expected_gain_interval, outcome):
+    result = deposit_digital_skill.primary_forecast_comparison(
+        {
+            "assisted": {
+                "gap_a_minus_b_pp": {"survey": sum(interval) / 2, "with_skill": -12.5, "simple_prompt": 15},
+                "survey_gap_interval_95_pp": interval,
+            },
+        }
+    )
+    assert result["gain_interval_95_pp"] == list(expected_gain_interval)
+    assert result["outcome"] == outcome

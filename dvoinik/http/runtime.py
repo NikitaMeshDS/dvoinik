@@ -183,9 +183,10 @@ class Runtime:
                 raise ValueError("Сначала загрузите опрос.")
             result = validation["result"]
             if options.format == "json":
-                data = export_json(
-                    {**result, **({"protocol": validation["protocol"]} if validation.get("protocol") else {})}
-                )
+                metadata = {
+                    key: validation[key] for key in ("protocol", "digital_skill_timing") if key in validation
+                }
+                data = export_json({**result, **metadata})
             else:
                 stream = io.StringIO()
                 writer = csv.DictWriter(

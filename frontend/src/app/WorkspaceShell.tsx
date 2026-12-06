@@ -139,7 +139,7 @@ export default function WorkspaceShell({
           {children}
         </div>
         <footer className="app-footer">
-          <span>Двойник · MISIS X</span>
+          <span>Двойник · синтетическая аудитория</span>
           <span>
             Синтетические ответы помогают готовить живые исследования.
           </span>

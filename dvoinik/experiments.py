@@ -19,7 +19,7 @@ from .population import BRANCH_PREFERENCE, DEPOSIT_PROFILE_POLICY, SEGMENTS
 from .report_stats import OTHER_OBJECTION, wilson_interval
 from .reporting import PROFILES_PER_SEGMENT
 from .scenarios import MAX_DEPOSIT_RUB
-from .validate import SurveyRates, compare
+from .validate import DIGITAL_SKILLS, SurveyRates, compare, digital_skill_cells
 
 MAX_IMPORT_BYTES = 5 * 1024 * 1024
 BASELINE_METHODS = {"single_prompt", "demo_rule"}
@@ -234,7 +234,7 @@ def _check_result(result, population, objections, requested):
     result["confidence_interval"] = wilson_interval(yes, n)
 
 
-def _survey_from_cells(cells):
+def _survey_from_cells(cells, skills=None):
     if not isinstance(cells, list) or not cells or len(cells) > 35:
         raise ValueError("В проверке нужны ячейки живого опроса.")
     rates, counts = {}, {}
@@ -250,7 +250,27 @@ def _survey_from_cells(cells):
         if key in rates:
             raise ValueError("Повторяющаяся ячейка опроса.")
         rates[key], counts[key] = yes / n, n
-    return SurveyRates(rates, counts)
+    skill_counts, totals = {}, Counter()
+    if skills is not None:
+        if not isinstance(skills, list) or len(skills) > 5 * len(DIGITAL_SKILLS):
+            raise ValueError("Некорректные ячейки цифрового навыка.")
+        for cell in skills:
+            if not isinstance(cell, dict):
+                raise ValueError("Некорректная ячейка цифрового навыка.")
+            vid = _text(cell.get("variant"), "Вариант опроса", 1)
+            skill = _text(cell.get("skill"), "Цифровой навык", 20)
+            parent = (vid, "senior")
+            if skill not in DIGITAL_SKILLS or (vid, skill) in skill_counts or parent not in counts:
+                raise ValueError("Некорректная или повторяющаяся ячейка цифрового навыка.")
+            n = _integer(cell.get("n"), "Ответов в группе навыка", minimum=1, maximum=1000000)
+            yes = _integer(cell.get("yes"), "Согласий в группе навыка", maximum=n)
+            totals[vid, True] += yes
+            totals[vid, False] += n - yes
+            parent_yes = round(rates[parent] * counts[parent])
+            if totals[vid, True] > parent_yes or totals[vid, False] > counts[parent] - parent_yes:
+                raise ValueError("Ответы по цифровым навыкам не совпадают с итогами сегмента 60+.")
+            skill_counts[vid, skill] = (n, yes)
+    return SurveyRates(rates, counts, skill_counts if skills is not None else None)
 
 
 def _compare_survey(record, survey, protocol):
@@ -262,6 +282,7 @@ def _compare_survey(record, survey, protocol):
         baseline=baseline.get("rates"),
         baseline_population=baseline.get("population"),
         assignment=protocol.get("assignment"),
+        skill_timing=protocol.get("skill_timing"),
         paired_probabilities=record.get("paired_probabilities"),
     )
 
@@ -317,7 +338,15 @@ def normalize_protocol(protocol):
     """User-declared survey context; never inferred from response rows."""
     if protocol is None:
         return {}
-    fields = {"recruitment", "collected_from", "collected_to", "assignment", "notes", "response_source"}
+    fields = {
+        "recruitment",
+        "collected_from",
+        "collected_to",
+        "assignment",
+        "notes",
+        "response_source",
+        "skill_timing",
+    }
     if not isinstance(protocol, dict) or set(protocol) - fields:
         raise ValueError("Некорректные сведения о происхождении опроса.")
     cleaned = {}
@@ -344,6 +373,8 @@ def normalize_protocol(protocol):
             raise ValueError("Неизвестный способ распределения вариантов.")
         if key == "response_source" and value not in PROTOCOL_RESPONSE_SOURCES:
             raise ValueError("Неизвестный источник оценок.")
+        if key == "skill_timing" and value not in {"before_assignment", "after_assignment"}:
+            raise ValueError("Неизвестный момент замера цифрового навыка.")
         cleaned[key] = value
     if cleaned.get("collected_from", "") > cleaned.get("collected_to", "9999-12-31"):
         raise ValueError("Начало сбора опроса не может быть позже окончания.")
@@ -366,8 +397,15 @@ def attach_validation(record, survey, protocol=None):
         ],
         "result": result,
     }
+    skill_timing = protocol.pop("skill_timing", None)
+    if skill_timing:
+        # Older readers reject new protocol keys but tolerate extra validation metadata.
+        saved["validation"]["digital_skill_timing"] = skill_timing
     if protocol:
         saved["validation"]["protocol"] = protocol
+    skills = digital_skill_cells(survey)
+    if "digital_skill" in result:
+        saved["validation"]["digital_skill_cells"] = skills
     return saved
 
 
@@ -632,15 +670,22 @@ def load_experiment(source):
                     "cells": migrated,
                 }
                 record["validation"] = validation
-            if "protocol" in validation:
-                protocol = normalize_protocol(validation["protocol"])
-                if protocol:
-                    validation["protocol"] = protocol
-                else:
-                    validation.pop("protocol")
+            protocol = normalize_protocol(validation.get("protocol"))
+            if "digital_skill_timing" in validation:
+                timing = normalize_protocol({"skill_timing": validation["digital_skill_timing"]})
+                protocol.update(timing)
             _timestamp(validation.get("created_at"))
-            survey = _survey_from_cells(validation.get("cells"))
-            validation["result"] = _compare_survey(record, survey, validation.get("protocol", {}))
+            survey = _survey_from_cells(validation.get("cells"), validation.get("digital_skill_cells"))
+            validation["result"] = _compare_survey(record, survey, protocol)
+            skill_timing = protocol.pop("skill_timing", None)
+            if skill_timing:
+                validation["digital_skill_timing"] = skill_timing
+            else:
+                validation.pop("digital_skill_timing", None)
+            if protocol:
+                validation["protocol"] = protocol
+            else:
+                validation.pop("protocol", None)
             validation["source"] = "user_supplied_survey"
         return record
     except (KeyError, TypeError, UnicodeError, RecursionError, OverflowError) as exc:

@@ -172,6 +172,14 @@ it("keeps source details editable when discarding only the CSV preview", async (
   fireEvent.change(screen.getByLabelText("Способ набора участников"), {
     target: { value: "Пилот университета" },
   });
+  const assignment = screen.getByLabelText(
+    "Распределение предложений",
+  ) as HTMLSelectElement;
+  const timing = screen.getByLabelText(
+    "Когда измерили цифровой навык",
+  ) as HTMLSelectElement;
+  fireEvent.change(assignment, { target: { value: "random_one" } });
+  fireEvent.change(timing, { target: { value: "before_assignment" } });
   const file = new File(["csv"], "answers.csv");
   Object.defineProperty(file, "text", { value: () => Promise.resolve("csv") });
   await act(async () =>
@@ -185,6 +193,8 @@ it("keeps source details editable when discarding only the CSV preview", async (
     screen.getByRole("button", { name: "Отменить предпросмотр" }),
   );
   expect(declaredSource.value).toBe("unknown");
+  expect(assignment.value).toBe("unknown");
+  expect(timing.value).toBe("unknown");
   expect(upload.disabled).toBe(false);
   const source = screen.getByLabelText(
     "Способ набора участников",

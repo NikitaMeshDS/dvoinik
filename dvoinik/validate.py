@@ -25,13 +25,20 @@ BASELINE_LIMITS = {
     "different_population": "Состав опроса отличается от аудитории, для которой был рассчитан простой подход.",
 }
 
+DIGITAL_SKILLS = {
+    "independent": "Пользуюсь мобильным банком самостоятельно",
+    "assisted": "Пользуюсь мобильным банком с помощью других людей",
+    "offline": "Не пользуюсь интернетом",
+}
+
 
 class SurveyRates(dict):
     """Конверсии по ячейкам с сохранением количества живых респондентов."""
 
-    def __init__(self, rates, counts):
+    def __init__(self, rates, counts, digital_skill_counts=None):
         super().__init__(rates)
         self.counts = counts
+        self.digital_skill_counts = digital_skill_counts
 
 
 def load_survey(source: str | Path | TextIO) -> SurveyRates:
@@ -41,10 +48,16 @@ def load_survey(source: str | Path | TextIO) -> SurveyRates:
         else nullcontext(source)
     )
     agg = defaultdict(lambda: [0, 0])
+    skills = defaultdict(lambda: [0, 0])
     with context as stream:
         reader = csv.DictReader(stream)
-        if not reader.fieldnames or not {"segment", "variant", "decision"}.issubset(reader.fieldnames):
+        headers = [field.strip() for field in (reader.fieldnames or [])]
+        if not {"segment", "variant", "decision"}.issubset(headers):
             raise ValueError("В CSV опроса нужны колонки segment, variant, decision.")
+        for field in ("segment", "variant", "decision", "digital_skill"):
+            if headers.count(field) > 1:
+                raise ValueError(f"В CSV опроса повторяется колонка {field}.")
+        reader.fieldnames = headers
         for line, row in enumerate(reader, 2):
             variant = (row.get("variant") or "").strip()
             segment = (row.get("segment") or "").strip()
@@ -54,9 +67,54 @@ def load_survey(source: str | Path | TextIO) -> SurveyRates:
             key = (variant, segment)
             agg[key][0] += 1
             agg[key][1] += int(decision)
+            skill = (row.get("digital_skill") or "").strip()
+            if skill:
+                if segment != "senior" or skill not in DIGITAL_SKILLS:
+                    raise ValueError(
+                        f"Строка {line}: digital_skill задаётся только для senior: "
+                        "independent, assisted или offline. Для пропуска оставьте поле пустым."
+                    )
+                skills[variant, skill][0] += 1
+                skills[variant, skill][1] += int(decision)
     if not agg:
         raise ValueError("CSV опроса пуст: добавьте ответы респондентов.")
-    return SurveyRates({k: yes / n for k, (n, yes) in agg.items()}, {k: n for k, (n, _) in agg.items()})
+    return SurveyRates(
+        {k: yes / n for k, (n, yes) in agg.items()},
+        {k: n for k, (n, _) in agg.items()},
+        skills if "digital_skill" in headers else None,
+    )
+
+
+def digital_skill_cells(survey):
+    skill_counts = getattr(survey, "digital_skill_counts", None)
+    if skill_counts is None:
+        return None
+    return [
+        {"variant": variant, "skill": skill, "n": n, "yes": yes}
+        for (variant, skill), (n, yes) in sorted(skill_counts.items())
+    ]
+
+
+def allows_digital_skill_intervals(assignment, skill_timing):
+    return assignment == "random_one" and skill_timing == "before_assignment"
+
+
+def _skill_contrasts(cells, *, with_intervals):
+    groups = defaultdict(list)
+    for cell in cells:
+        groups[cell["skill"]].append(cell)
+    contrasts = []
+    for skill, entries in groups.items():
+        for a, b in combinations(entries, 2):
+            contrast = {
+                "skill": skill,
+                "pair": [a["variant"], b["variant"]],
+                "gap_pp": 100 * (a["yes"] / a["n"] - b["yes"] / b["n"]),
+            }
+            if with_intervals:
+                contrast["interval_95_pp"] = difference_interval_95_pp(a["yes"], a["n"], b["yes"], b["n"])
+            contrasts.append(contrast)
+    return contrasts
 
 
 def _rank(xs):
@@ -131,6 +189,7 @@ def compare(
     *,
     baseline_population=None,
     assignment=None,
+    skill_timing=None,
     paired_probabilities=None,
 ) -> dict:
     if not survey:
@@ -187,6 +246,22 @@ def compare(
         "actual_winners": actual_winners,
         "predicted_winners": predicted_winners,
     }
+    skill_cells = digital_skill_cells(survey)
+    if skill_cells is not None and any(segment == "senior" for _, segment in counts):
+        classified = defaultdict(int)
+        for cell in skill_cells:
+            classified[cell["variant"]] += cell["n"]
+        result["digital_skill"] = {
+            "cells": [{**cell, "label": DIGITAL_SKILLS[cell["skill"]]} for cell in skill_cells],
+            "missing": {
+                vid: n - classified[vid]
+                for (vid, segment), n in sorted(counts.items())
+                if segment == "senior"
+            },
+            "contrasts": _skill_contrasts(
+                skill_cells, with_intervals=allows_digital_skill_intervals(assignment, skill_timing)
+            ),
+        }
     intervals = assignment == "random_one" and bool(counts)
     if intervals:
         result["mae_interval_95_pp"] = _mae_interval_95_pp(cells, survey_n)

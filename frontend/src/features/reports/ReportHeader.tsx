@@ -1,3 +1,4 @@
+import { useRef } from "react";
 import {
   ArrowRight,
   FileText,
@@ -48,8 +49,14 @@ export default function ReportHeader({
   const corrected = Object.entries(record.report).filter(
     ([, result]) => (result.inconsistent_n ?? 0) > 0,
   );
+  const corrections = useRef<HTMLElement>(null);
   const ready = nextStep(record);
-  const hasQualityIssue = ready.action === "reuse";
+  const correctedOnly = ready.action === "review";
+  const correctedCount = corrected.reduce(
+    (total, [, row]) => total + (row.inconsistent_n ?? 0),
+    0,
+  );
+  const hasQualityIssue = ready.action === "reuse" || correctedOnly;
   const summary = hasQualityIssue ? undefined : base?.summary;
   const next = pending ? nextStep(record, pending) : ready;
   const nextAction =
@@ -57,7 +64,9 @@ export default function ReportHeader({
       ? (onRetry ?? (() => exportFile("json")))
       : next.action === "reuse"
         ? onReuse
-        : (onValidation ?? onReuse);
+        : next.action === "review"
+          ? () => corrections.current?.focus()
+          : (onValidation ?? onReuse);
   return (
     <>
       <Back onClick={onBack} />
@@ -104,6 +113,7 @@ export default function ReportHeader({
         base={base}
         analyticsError={analyticsError}
         hasQualityIssue={hasQualityIssue}
+        correctedCount={correctedOnly ? correctedCount : 0}
         next={next}
       />
       {pending && (
@@ -119,31 +129,39 @@ export default function ReportHeader({
         </Notice>
       )}
       {corrected.length > 0 && (
-        <Notice kind="warning">
-          <strong>Модель неоднозначно указала вероятность согласия.</strong>
-          <p>
-            Ответ «да/нет» расходился с вероятностью. При обработке таких
-            ответов приложение заменило вероятность p на 1 − p. Итоговые
-            показатели включают эту корректировку.
-          </p>
-          <ul aria-label="Корректировки вероятностей по вариантам">
-            {corrected.map(([variant, result]) => (
-              <li key={variant}>
-                Вариант {variant}: {result.inconsistent_n} из {result.n} ответов
-                {result.n > 0
-                  ? " (" + percent(result.inconsistent_n! / result.n) + ")"
-                  : ""}
-                {result.raw_probability && result.probability
-                  ? ` — Средняя вероятность по всем ${result.n} валидным ответам до корректировки: ${percent(result.raw_probability.mean)}; после: ${percent(result.probability.mean)}.`
-                  : " — Исходные значения не сохранены; среднее до корректировки неизвестно."}
-              </li>
-            ))}
-          </ul>
-          <p>
-            Проверьте формулировку запроса и повторите запуск с однозначным
-            форматом ответа перед интерпретацией различий.
-          </p>
-        </Notice>
+        <section
+          ref={corrections}
+          tabIndex={-1}
+          aria-label="Корректировки ответов"
+        >
+          <Notice kind="warning">
+            <strong>Модель неоднозначно указала вероятность согласия.</strong>
+            <p>
+              Ответ «да/нет» расходился с вероятностью. При обработке таких
+              ответов приложение заменило вероятность p на 1 − p. Итоговые
+              показатели включают эту корректировку.
+            </p>
+            <ul aria-label="Корректировки вероятностей по вариантам">
+              {corrected.map(([variant, result]) => (
+                <li key={variant}>
+                  Вариант {variant}: {result.inconsistent_n} из {result.n}{" "}
+                  ответов
+                  {result.n > 0
+                    ? " (" + percent(result.inconsistent_n! / result.n) + ")"
+                    : ""}
+                  {result.raw_probability && result.probability
+                    ? ` — Средняя вероятность по всем ${result.n} валидным ответам до корректировки: ${percent(result.raw_probability.mean)}; после: ${percent(result.probability.mean)}.`
+                    : " — Исходные значения не сохранены; среднее до корректировки неизвестно."}
+                </li>
+              ))}
+            </ul>
+            <p>
+              {correctedOnly
+                ? "Сравните значения до и после корректировки. Если она могла повлиять на вывод, перепроверьте его перед выбором варианта."
+                : "Проверьте формулировку запроса и повторите запуск с однозначным форматом ответа перед интерпретацией различий."}
+            </p>
+          </Notice>
+        </section>
       )}
       {base && (
         <div className={"quality-note " + base.quality.kind}>
