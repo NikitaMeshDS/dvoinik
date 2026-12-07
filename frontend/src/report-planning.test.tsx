@@ -47,6 +47,9 @@ it("shows sample size, exploratory limit and interview questions", () => {
           { text: "Вспомните последний раз?", source: "общий вопрос" },
         ],
         assumptions: "α = 0,05",
+        baseline_rate: 0.5,
+        mde: 0.1,
+        planning_source: "researcher_assumption",
       }}
     />,
   );
@@ -55,6 +58,36 @@ it("shows sample size, exploratory limit and interview questions", () => {
   expect(screen.getByText("34,3 п.п.")).toBeTruthy();
   expect(screen.getByText("Вспомните последний раз?")).toBeTruthy();
   expect(screen.getByText(/механизм планирования/)).toBeTruthy();
+});
+it("recalculates the live plan from researcher baseline and MDE assumptions", () => {
+  const updates: { baseline_rate: number; mde: number }[] = [];
+  render(
+    <LivePlan
+      mock
+      plan={{
+        comparisons: [],
+        exploratory_n: 30,
+        exploratory_detectable_pp: 34.3,
+        focus_segments: [],
+        questions: [],
+        assumptions: "",
+        baseline_rate: 0.5,
+        mde: 0.1,
+        planning_source: "researcher_assumption",
+      }}
+      onPlanningChange={(value) => {
+        updates.push(value);
+      }}
+    />,
+  );
+  fireEvent.change(screen.getByLabelText(/базовая доля, %/), {
+    target: { value: "20" },
+  });
+  fireEvent.change(screen.getByLabelText(/эффект \(MDE\), п\.п\./), {
+    target: { value: "15" },
+  });
+  fireEvent.click(screen.getByRole("button", { name: "Пересчитать выборку" }));
+  expect(updates).toEqual([{ baseline_rate: 0.2, mde: 0.15 }]);
 });
 it("compares twins with the simple approach and warns about homogeneous LLM answers", () => {
   const llm: Experiment = {

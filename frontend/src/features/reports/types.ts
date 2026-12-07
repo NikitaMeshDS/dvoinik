@@ -34,8 +34,13 @@ export type Hypothesis = {
   proposal: string;
   removed: string[];
   added: string[];
+  approval_required?: boolean;
 };
-export type Hypotheses = { leader: string | null; items: Hypothesis[] };
+export type Hypotheses = {
+  leader: string | null;
+  items: Hypothesis[];
+  limitations?: string;
+};
 export type Stability = {
   leader: string;
   runner_up: string;
@@ -62,6 +67,9 @@ export type LivePlan = {
   }[];
   questions: { text: string; source: string }[];
   assumptions: string;
+  baseline_rate: number;
+  mde: number;
+  planning_source: "researcher_assumption";
 };
 export type BaselineAgreement = {
   method: "single_prompt" | "demo_rule";

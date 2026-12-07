@@ -1,6 +1,6 @@
 """Strict JSON payloads at the HTTP boundary."""
 
-from pydantic import BaseModel, ConfigDict, StrictBool, StrictInt, StrictStr
+from pydantic import BaseModel, ConfigDict, StrictBool, StrictFloat, StrictInt, StrictStr
 
 
 class Body(BaseModel):
@@ -67,6 +67,8 @@ class RecordExport(Export):
 class Insights(Body):
     record_id: StrictStr
     segment: StrictStr = "all"
+    baseline_rate: StrictFloat | StrictInt = 0.5
+    mde: StrictFloat | StrictInt = 0.1
 
 
 class Rewrite(Body):
@@ -76,3 +78,26 @@ class Rewrite(Body):
 
 class Active(Body):
     active: StrictBool
+
+
+class SurveyCreate(Body):
+    recruitment: StrictStr
+
+
+class SurveyStart(Body):
+    segment: StrictStr
+    digital_skill: StrictStr | None = None
+
+
+class SurveyAnswer(Body):
+    decision: StrictInt
+
+
+class Share(Body):
+    username: StrictStr
+
+
+class AudienceCreate(Body):
+    name: StrictStr
+    population: dict
+    calibration_note: StrictStr = ""

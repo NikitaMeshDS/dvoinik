@@ -94,6 +94,9 @@ it("states whether the hypothesis won and links back", () => {
         focus_segments: [],
         questions: [],
         assumptions: "",
+        baseline_rate: 0.5,
+        mde: 0.1,
+        planning_source: "researcher_assumption",
       }}
       onOpen={onOpen}
       onCompare={onCompare}

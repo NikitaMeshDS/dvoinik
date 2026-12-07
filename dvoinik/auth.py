@@ -80,6 +80,34 @@ class AuthStore:
                 CREATE TABLE IF NOT EXISTS export_links (
                     handle_hash TEXT PRIMARY KEY, session_hash TEXT NOT NULL,
                     payload BLOB NOT NULL, mime TEXT NOT NULL, filename TEXT NOT NULL, expires_at REAL NOT NULL);
+                CREATE TABLE IF NOT EXISTS live_surveys (
+                    id TEXT PRIMARY KEY, owner_id TEXT NOT NULL, record_id TEXT NOT NULL,
+                    token TEXT UNIQUE NOT NULL, title TEXT NOT NULL, scenario_json TEXT NOT NULL,
+                    recruitment TEXT NOT NULL, status TEXT NOT NULL, created_at REAL NOT NULL);
+                CREATE INDEX IF NOT EXISTS live_surveys_owner_record
+                    ON live_surveys(owner_id, record_id, created_at);
+                CREATE TABLE IF NOT EXISTS survey_participants (
+                    survey_id TEXT NOT NULL, token_hash TEXT PRIMARY KEY,
+                    segment TEXT NOT NULL, digital_skill TEXT, variant TEXT NOT NULL,
+                    decision INTEGER, created_at REAL NOT NULL, answered_at REAL);
+                CREATE INDEX IF NOT EXISTS survey_participants_survey
+                    ON survey_participants(survey_id, answered_at);
+                CREATE TABLE IF NOT EXISTS experiment_shares (
+                    record_id TEXT NOT NULL, owner_id TEXT NOT NULL, user_id TEXT NOT NULL,
+                    created_at REAL NOT NULL, PRIMARY KEY (record_id, user_id));
+                CREATE INDEX IF NOT EXISTS experiment_shares_user
+                    ON experiment_shares(user_id, record_id);
+                CREATE TABLE IF NOT EXISTS audience_presets (
+                    id TEXT PRIMARY KEY, owner_id TEXT NOT NULL, name TEXT NOT NULL,
+                    version INTEGER NOT NULL, population_json TEXT NOT NULL,
+                    calibration_note TEXT NOT NULL, created_at REAL NOT NULL);
+                CREATE INDEX IF NOT EXISTS audience_presets_owner
+                    ON audience_presets(owner_id, name, version);
+                CREATE TABLE IF NOT EXISTS oidc_transactions (
+                    transaction_hash TEXT PRIMARY KEY, state_hash TEXT UNIQUE NOT NULL,
+                    verifier TEXT NOT NULL, nonce_hash TEXT NOT NULL, created_at REAL NOT NULL);
+                CREATE INDEX IF NOT EXISTS oidc_transactions_created
+                    ON oidc_transactions(created_at);
             """)
             if persist_runs:
                 db.execute(
@@ -110,8 +138,12 @@ class AuthStore:
     def create_user(self, username, name, password, role="analyst"):
         username = _username(username)
         _password(password)
-        if not isinstance(name, str) or not 1 <= len(name.strip()) <= 80 or role not in {"admin", "analyst"}:
-            raise AuthError("Укажите имя до 80 символов и роль admin или analyst.")
+        if (
+            not isinstance(name, str)
+            or not 1 <= len(name.strip()) <= 80
+            or role not in {"admin", "analyst", "manager"}
+        ):
+            raise AuthError("Укажите имя до 80 символов и роль admin, analyst или manager.")
         try:
             name.encode("utf-8")
         except UnicodeError as exc:
@@ -134,6 +166,119 @@ class AuthStore:
                 dict(row)
                 for row in db.execute("SELECT id, username, name, role, active FROM users ORDER BY username")
             ]
+
+    def shares(self, token, record_id):
+        """Read-only grants for a record owned by the current principal."""
+        principal = self.resolve(token)
+        with self.connection() as db:
+            owned = db.execute(
+                "SELECT 1 FROM experiments WHERE id = ? AND owner_id = ?",
+                (record_id, principal.id),
+            ).fetchone()
+            if not owned:
+                raise AuthError("Эксперимент недоступен в этом рабочем пространстве.")
+            return self._shares(db, record_id, principal.id)
+
+    @staticmethod
+    def _shares(db, record_id, owner_id):
+        return [
+            dict(row)
+            for row in db.execute(
+                "SELECT u.id, u.username, u.name, u.role FROM experiment_shares s "
+                "JOIN users u ON u.id = s.user_id "
+                "WHERE s.record_id = ? AND s.owner_id = ? AND u.active = 1 ORDER BY u.username",
+                (record_id, owner_id),
+            )
+        ]
+
+    def share(self, token, record_id, username):
+        principal = self.resolve(token)
+        username = _username(username)
+        with self.connection() as db:
+            db.execute("BEGIN IMMEDIATE")
+            owned = db.execute(
+                "SELECT 1 FROM experiments WHERE id = ? AND owner_id = ?",
+                (record_id, principal.id),
+            ).fetchone()
+            target = db.execute(
+                "SELECT id FROM users WHERE username = ? AND active = 1", (username,)
+            ).fetchone()
+            if not owned:
+                raise AuthError("Эксперимент недоступен в этом рабочем пространстве.")
+            if target is None:
+                raise AuthError("Активная учётная запись с таким логином не найдена.")
+            if target["id"] == principal.id:
+                raise AuthError("Это исследование уже принадлежит вам.")
+            db.execute(
+                "INSERT OR IGNORE INTO experiment_shares VALUES (?, ?, ?, ?)",
+                (record_id, principal.id, target["id"], self.clock()),
+            )
+            return self._shares(db, record_id, principal.id)
+
+    def unshare(self, token, record_id, user_id):
+        principal = self.resolve(token)
+        with self.connection() as db:
+            db.execute("BEGIN IMMEDIATE")
+            owned = db.execute(
+                "SELECT 1 FROM experiments WHERE id = ? AND owner_id = ?",
+                (record_id, principal.id),
+            ).fetchone()
+            if not owned:
+                raise AuthError("Эксперимент недоступен в этом рабочем пространстве.")
+            db.execute(
+                "DELETE FROM experiment_shares WHERE record_id = ? AND owner_id = ? AND user_id = ?",
+                (record_id, principal.id, user_id),
+            )
+            return self._shares(db, record_id, principal.id)
+
+    def begin_oidc(self, transaction, state, verifier, nonce):
+        """Store a short-lived browser-bound transaction; raw state stays out of the DB."""
+        if not all(re.fullmatch(r"[A-Za-z0-9_-]{43}", value) for value in (transaction, state, nonce)):
+            raise AuthError("Некорректный OIDC-запрос.")
+        if not isinstance(verifier, str) or not 43 <= len(verifier) <= 128:
+            raise AuthError("Некорректный OIDC-запрос.")
+        now = self.clock()
+        with self.connection() as db:
+            db.execute("BEGIN IMMEDIATE")
+            db.execute("DELETE FROM oidc_transactions WHERE created_at <= ?", (now - 600,))
+            db.execute(
+                "DELETE FROM oidc_transactions WHERE transaction_hash IN "
+                "(SELECT transaction_hash FROM oidc_transactions ORDER BY created_at DESC LIMIT -1 OFFSET 1023)"
+            )
+            db.execute(
+                "INSERT INTO oidc_transactions VALUES (?, ?, ?, ?, ?)",
+                (digest(transaction), digest(state), verifier, digest(nonce), now),
+            )
+
+    def consume_oidc(self, transaction, state):
+        """Consume once and require the cookie that initiated this browser flow."""
+        if not all(
+            isinstance(value, str) and re.fullmatch(r"[A-Za-z0-9_-]{43}", value)
+            for value in (transaction, state)
+        ):
+            raise AuthError("OIDC-сессия недействительна. Начните вход заново.")
+        with self.connection() as db:
+            db.execute("BEGIN IMMEDIATE")
+            row = db.execute(
+                "SELECT * FROM oidc_transactions WHERE transaction_hash = ? AND state_hash = ?",
+                (digest(transaction), digest(state)),
+            ).fetchone()
+            if not row or row["created_at"] <= self.clock() - 600:
+                raise AuthError("OIDC-сессия недействительна. Начните вход заново.")
+            db.execute("DELETE FROM oidc_transactions WHERE transaction_hash = ?", (digest(transaction),))
+            return row["verifier"], row["nonce_hash"]
+
+    def external_login(self, username):
+        """Create a session only for an active account provisioned by an administrator."""
+        try:
+            username = _username(username)
+        except AuthError as exc:
+            raise AuthError("Аккаунт SSO не сопоставлен с активным пользователем сервиса.") from exc
+        with self.connection() as db:
+            user = db.execute("SELECT * FROM users WHERE username = ? AND active = 1", (username,)).fetchone()
+            if not user:
+                raise AuthError("Аккаунт SSO не сопоставлен с активным пользователем сервиса.")
+            return self._session(db, user["id"], self.clock())
 
     def login(self, username, password):
         try:

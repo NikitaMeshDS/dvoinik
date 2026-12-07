@@ -18,7 +18,7 @@ def test_showcase_data_covers_every_template_size_and_segment():
     assert senior["scenario"]["deposit_minimum_rub"] == 50_000
     assert all(result["n"] == 200 for result in senior["report"].values())
     experiments = data["experiments"]
-    assert experiments and all(e["n"] == module.HYPOTHESIS_N for e in experiments)
+    assert all(e["n"] == module.HYPOTHESIS_N for e in experiments)
     for item in experiments:
         record, scenario = item["record"], item["scenario"]
         assert set(scenario["variants"]) == {"A", "B"} and "· гипотеза «" in scenario["title"]

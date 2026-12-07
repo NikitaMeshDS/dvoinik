@@ -3,9 +3,9 @@ import { api, ApiError, ignored, message } from "../api";
 import type { Session } from "../types";
 import { clearDrafts } from "./draftStorage";
 /** Authentication owns the lifetime of a workspace, never its research data. */
-export function useSession() {
+export function useSession(enabled = true) {
   const [session, setSession] = useState<Session | null>(null);
-  const [booting, setBooting] = useState(true);
+  const [booting, setBooting] = useState(enabled);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const [logoutBlocked, setLogoutBlocked] = useState("");
@@ -20,6 +20,10 @@ export function useSession() {
     window.location.hash = "/archive";
   };
   useEffect(() => {
+    if (!enabled) {
+      setBooting(false);
+      return;
+    }
     let alive = true,
       load = 0;
     api.onUnauthorized = (detail, status) => {
@@ -73,7 +77,7 @@ export function useSession() {
       channel.current = null;
       api.onUnauthorized = () => {};
     };
-  }, []);
+  }, [enabled]);
   const login = async (username: string, password: string) => {
     setBusy(true);
     setError("");
@@ -82,6 +86,22 @@ export function useSession() {
         username,
         password,
       });
+      clearDrafts();
+      api.setSession(value);
+      setSession(value);
+      window.location.hash = "/archive";
+      channel.current?.postMessage("session-changed");
+    } catch (e) {
+      if (!ignored(e)) setError(message(e));
+    } finally {
+      setBusy(false);
+    }
+  };
+  const demo = async () => {
+    setBusy(true);
+    setError("");
+    try {
+      const value = await api.request<Session>("/demo", "POST", {});
       clearDrafts();
       api.setSession(value);
       setSession(value);
@@ -105,5 +125,5 @@ export function useSession() {
         setLogoutBlocked(message(e));
     }
   };
-  return { session, booting, busy, error, logoutBlocked, login, logout };
+  return { session, booting, busy, error, logoutBlocked, login, demo, logout };
 }

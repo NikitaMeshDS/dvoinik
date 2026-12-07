@@ -33,6 +33,7 @@ export default function WorkspaceShell({
   children: ReactNode;
 }) {
   const main = useRef<HTMLElement>(null);
+  const readOnly = session.user.role === "manager";
   const pageRoute = route.split("?")[0];
   useLayoutEffect(() => {
     window.scrollTo({ top: 0, left: 0, behavior: "instant" });
@@ -61,25 +62,27 @@ export default function WorkspaceShell({
         </a>
         <span className="nav-caption">Лаборатория клиентов</span>
         <nav aria-label="Рабочее пространство">
-          {NAVIGATION.map(({ path, label, icon: Icon }) => {
-            return (
-              <a
-                key={path}
-                href={"#/" + path}
-                aria-current={
-                  route === path
-                    ? "page"
-                    : (path === "archive" && route.startsWith("report/")) ||
-                        (path === "create" && route.startsWith("job/"))
-                      ? "location"
-                      : undefined
-                }
-              >
-                <Icon size={19} />
-                <span>{label}</span>
-              </a>
-            );
-          })}
+          {NAVIGATION.filter(({ path }) => !readOnly || path !== "create").map(
+            ({ path, label, icon: Icon }) => {
+              return (
+                <a
+                  key={path}
+                  href={"#/" + path}
+                  aria-current={
+                    route === path
+                      ? "page"
+                      : (path === "archive" && route.startsWith("report/")) ||
+                          (path === "create" && route.startsWith("job/"))
+                        ? "location"
+                        : undefined
+                  }
+                >
+                  <Icon size={19} />
+                  <span>{label}</span>
+                </a>
+              );
+            },
+          )}
         </nav>
         <div className="nav-bottom">
           <a
@@ -103,7 +106,11 @@ export default function WorkspaceShell({
                 "workspace-mode " + (session.user.role === "demo" ? "demo" : "")
               }
             >
-              {session.user.role === "demo" ? "Демо" : "Личный архив"}
+              {session.user.role === "demo"
+                ? "Демо"
+                : readOnly
+                  ? "Чтение и экспорт"
+                  : "Личный архив"}
             </span>
             <span className="user-name">{session.user.name}</span>
             {session.user.role !== "demo" && (

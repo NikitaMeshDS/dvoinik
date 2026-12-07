@@ -843,6 +843,32 @@
 .live-plan td small {
   color: var(--muted);
 }
+.planning-assumptions {
+  display: flex;
+  align-items: end;
+  flex-wrap: wrap;
+  gap: 12px;
+  margin: 0 0 18px;
+  padding: 14px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: #fff;
+}
+.planning-assumptions label {
+  display: grid;
+  gap: 6px;
+  color: var(--muted);
+  font-size: 12px;
+  font-weight: 600;
+}
+.planning-assumptions input {
+  width: 110px;
+  color: var(--ink);
+  font-variant-numeric: tabular-nums;
+}
+.planning-assumptions .button {
+  min-height: 43px;
+}
 .plan-callout {
   background: #f3f6fb;
   border-radius: 10px;
@@ -1118,6 +1144,21 @@
   font-size: 14px;
   font-weight: 650;
   font-variant-numeric: tabular-nums;
+}
+.hypothesis-approval {
+  display: flex;
+  align-items: flex-start;
+  gap: 9px;
+  padding: 11px 12px;
+  border-radius: 8px;
+  background: #f5f8ff;
+  color: var(--ink);
+  font-size: 12px;
+  line-height: 1.5;
+  cursor: pointer;
+}
+.hypothesis-approval input {
+  margin-top: 2px;
 }
 .hypothesis-actions {
   display: flex;
@@ -1454,4 +1495,65 @@
   margin-top: 4px;
   color: var(--muted);
   font-weight: 400;
+}
+
+.sharing-form {
+  display: grid;
+  grid-template-columns: minmax(220px, 1fr) auto;
+  gap: 14px;
+  align-items: end;
+  margin-top: 16px;
+}
+.sharing-list {
+  list-style: none;
+  display: grid;
+  gap: 0;
+  padding: 0;
+  margin: 18px 0 0;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: #fff;
+  overflow: hidden;
+}
+.sharing-list li {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 13px 16px;
+  border-bottom: 1px solid var(--line);
+}
+.sharing-list li:last-child {
+  border-bottom: 0;
+}
+.sharing-list li > span {
+  display: grid;
+  gap: 2px;
+  min-width: 0;
+}
+.sharing-list strong,
+.sharing-list small {
+  overflow-wrap: anywhere;
+}
+.sharing-list small {
+  color: var(--muted);
+}
+.sharing-list .text-link {
+  margin-left: auto;
+  flex-shrink: 0;
+}
+@media (width <= 620px) {
+  .sharing-form {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .sharing-form .button {
+    width: 100%;
+  }
+  .sharing-list li {
+    flex-wrap: wrap;
+  }
+  .sharing-list .text-link {
+    width: 100%;
+    margin-left: 30px;
+    text-align: left;
+  }
 }

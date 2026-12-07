@@ -255,7 +255,7 @@ def _plan(record) -> str:
     rows = []
     for item in plan["comparisons"]:
         needed = (
-            "без расчёта при разнице < 2 п.п."
+            "не рассчитано; проверьте допущения"
             if item["n_per_variant"] is None
             else f"≈ {item['n_per_variant']}"
         )
@@ -264,7 +264,7 @@ def _plan(record) -> str:
             f"<tr><td>{left} против {right}</td><td>{_num(item['gap_pp'])} п.п.</td><td>{needed}</td></tr>"
         )
     table = (
-        "<table><thead><tr><th>Сравнение</th><th>Разница в симуляции</th><th>Оценок на предложение</th></tr>"
+        "<table><thead><tr><th>Сравнение</th><th>Наблюдение в симуляции</th><th>Оценок на предложение при заданном MDE</th></tr>"
         f"</thead><tbody>{''.join(rows)}</tbody></table>"
         if rows
         else ""
@@ -286,12 +286,15 @@ def _plan(record) -> str:
 def _hypotheses(record) -> str:
     items = suggest(record)["items"]
     if not items:
-        return "<p>Частых причин отказа, которые можно снять изменением текста, не найдено.</p>"
+        return (
+            "<p>Недостаточно оснований для безопасного однофакторного черновика. "
+            "Сервис не добавляет ставки, бонусы или новые банковские механики.</p>"
+        )
     blocks = []
     for h in items:
         evidence = "".join(f"<li>{escape(e)}</li>" for e in h["evidence"])
         check = (
-            f"≈ {h['check_n']} оценок на вариант при целевой разнице в половину указанной величины"
+            f"≈ {h['check_n']} оценок на вариант при базовой доле 50% и MDE 10 п.п."
             if h["check_n"]
             else "объём живого теста не рассчитан"
         )
@@ -303,7 +306,8 @@ def _hypotheses(record) -> str:
         blocks.append(
             f"<h3>{escape(h['lever'])}</h3><p>{escape(h['change'])}.</p><ul>{evidence}</ul>"
             f"<p><b>Новый текст:</b> {escape(h['proposal'])}</p>"
-            f"<p class='note'>{metric} — {_num(h['ceiling_pp'])} п.п. Ориентир для опроса — {check}.</p>"
+            f"<p class='note'>{metric} — {_num(h['ceiling_pp'])} п.п. Ориентир для опроса — {check}. "
+            "Перед запуском проверьте единственный фактор изменения и согласуйте условия с владельцем продукта.</p>"
         )
     return "".join(blocks)
 

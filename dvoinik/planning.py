@@ -20,6 +20,30 @@ MIN_DIFFERENCE = 0.02
 # Разброс заявленной вероятности ниже этого порога — признак одинаковых ответов для разных профилей.
 HOMOGENEOUS_SD = 0.05
 EXPLORATORY_N = 30
+DEFAULT_BASELINE_RATE = 0.5
+DEFAULT_MDE = 0.1
+
+
+def sample_size_for_mde(
+    baseline_rate: float = DEFAULT_BASELINE_RATE,
+    mde: float = DEFAULT_MDE,
+    alpha: float = 0.05,
+    power: float = 0.8,
+) -> int:
+    """Размер выборки от исследовательских допущений, а не от эффекта симуляции.
+
+    baseline_rate — ожидаемая исходная доля, mde — минимальный практически
+    значимый эффект в долях (0,1 означает 10 процентных пунктов).
+    """
+    for value, label in ((baseline_rate, "Базовая доля"), (mde, "MDE")):
+        if isinstance(value, bool) or not isinstance(value, (int, float)) or not math.isfinite(value):
+            raise ValueError(f"{label}: нужно конечное число.")
+    if not 0.01 <= baseline_rate <= 0.99:
+        raise ValueError("Базовая доля должна быть от 1% до 99%.")
+    if not MIN_DIFFERENCE <= mde <= min(0.5, baseline_rate, 1 - baseline_rate):
+        raise ValueError("MDE должен быть от 2 п.п. и не выходить за доступный диапазон базовой доли.")
+    # Симметричный план: базовая доля и доля после практически значимого эффекта.
+    return sample_size(baseline_rate, baseline_rate + mde, alpha=alpha, power=power)
 
 
 def _valid(report: dict) -> dict:
@@ -111,8 +135,18 @@ def interview_questions(report: dict, limit: int = 5) -> list[dict]:
     return questions[:limit]
 
 
-def live_check_plan(record: dict) -> dict:
-    """Какие сравнения переносить в живой опрос и сколько ответов для них нужно."""
+def live_check_plan(
+    record: dict,
+    *,
+    baseline_rate: float = DEFAULT_BASELINE_RATE,
+    mde: float = DEFAULT_MDE,
+) -> dict:
+    """План живого опроса от явно заданных базовой доли и MDE.
+
+    Синтетические доли остаются в отчёте как наблюдения симуляции, но не задают
+    ожидаемый эффект и не могут породить нереалистично маленькую выборку.
+    """
+    needed = sample_size_for_mde(baseline_rate, mde)
     report = record["report"]
     valid = _valid(report)
     rates = {v: r["yes"] / r["n"] for v, r in valid.items()}
@@ -121,7 +155,6 @@ def live_check_plan(record: dict) -> dict:
     if len(ordered) >= 2:
         leader = ordered[0]
         for other in ordered[1:3]:
-            needed = sample_size(rates[leader], rates[other])
             comparisons.append(
                 {
                     "pair": [leader, other],
@@ -130,7 +163,7 @@ def live_check_plan(record: dict) -> dict:
                     "n_per_variant": needed,
                 }
             )
-    mean = sum(rates.values()) / len(rates) if rates else 0.5
+    mean = baseline_rate
     focus_segments = []
     if ordered:
         overall = ordered[0]
@@ -158,8 +191,12 @@ def live_check_plan(record: dict) -> dict:
         "exploratory_detectable_pp": detectable_difference(mean, EXPLORATORY_N) * 100,
         "focus_segments": focus_segments,
         "questions": interview_questions(report),
+        "baseline_rate": baseline_rate,
+        "mde": mde,
+        "planning_source": "researcher_assumption",
         "assumptions": "Двусторонний тест разницы двух долей, α = 0,05, мощность 80%. "
-        "Доли взяты из симуляции и служат только ориентиром: реальные доли могут отличаться.",
+        f"Расчёт задан базовой долей {baseline_rate * 100:g}% и MDE {mde * 100:g} п.п., "
+        "не из долей симуляции. Перед запуском исследователь должен подтвердить оба допущения.",
     }
 
 

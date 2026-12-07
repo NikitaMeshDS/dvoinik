@@ -67,6 +67,7 @@ export default function Library({
   loading = false,
   error = "",
   onReload,
+  readOnly = false,
 }: {
   records: Experiment[];
   state: LibraryState;
@@ -80,6 +81,7 @@ export default function Library({
   loading?: boolean;
   error?: string;
   onReload?: () => void;
+  readOnly?: boolean;
 }) {
   const searchRef = useRef<HTMLInputElement>(null);
   const patch = (p: Partial<LibraryState>) => onState({ ...state, ...p });
@@ -127,18 +129,26 @@ export default function Library({
       <section className="library-intro" aria-label="Лаборатория исследований">
         <Heading
           title="Исследования"
-          description="Ваши гипотезы, ответы и следующие итерации — в одном месте."
+          description={
+            readOnly
+              ? "Доступные исследования для чтения, сравнения и экспорта."
+              : "Ваши гипотезы, ответы и следующие итерации — в одном месте."
+          }
           action={
             <div className="heading-actions">
-              <Button kind="primary" onClick={onNew}>
-                <Plus size={18} />
-                Новое исследование
-              </Button>
+              {!readOnly && (
+                <Button kind="primary" onClick={onNew}>
+                  <Plus size={18} />
+                  Новое исследование
+                </Button>
+              )}
               <Menu label="Действия с исследованиями">
-                <button onClick={onImport}>
-                  <Upload size={17} />
-                  Импорт JSON
-                </button>
+                {!readOnly && (
+                  <button onClick={onImport}>
+                    <Upload size={17} />
+                    Импорт JSON
+                  </button>
+                )}
                 <button
                   disabled={records.length < 2}
                   onClick={() =>

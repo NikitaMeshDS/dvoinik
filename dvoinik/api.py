@@ -7,7 +7,7 @@ from contextlib import asynccontextmanager
 
 from fastapi import FastAPI
 
-from .http.routers import admin, auth, downloads, research, validation
+from .http.routers import admin, auth, collaboration, downloads, research, surveys, validation
 from .http.runtime import Runtime
 from .http.security import COOKIE as COOKIE
 from .http.security import Security, install_security
@@ -30,12 +30,22 @@ def create_app(path=None, mode=None, static_dir=None, *, persist_runs=False) -> 
     async def lifespan(app):
         yield
         runtime.jobs.close()
+        if runtime.oidc:
+            runtime.oidc.close()
 
     app = FastAPI(lifespan=lifespan, docs_url=None, redoc_url=None, openapi_url=None)
     app.state.runtime, app.state.security = runtime, security
     app.state.auth, app.state.jobs = runtime.auth, runtime.jobs
     install_security(app, security)
-    for router in (auth.router, research.router, validation.router, downloads.router, admin.router):
+    for router in (
+        auth.router,
+        research.router,
+        validation.router,
+        surveys.router,
+        downloads.router,
+        collaboration.router,
+        admin.router,
+    ):
         app.include_router(router)
     if static_dir is not None:
         install_static(app, static_dir)

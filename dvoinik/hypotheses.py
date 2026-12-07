@@ -18,7 +18,7 @@ import hashlib
 import json
 import re
 
-from .planning import MIN_DIFFERENCE, sample_size
+from .planning import DEFAULT_BASELINE_RATE, DEFAULT_MDE, sample_size_for_mde
 
 MAX_HYPOTHESES = 4
 MIN_SEGMENT_N = 10
@@ -58,9 +58,9 @@ LEVERS = [
         "id": "trust",
         "match": ["довер"],
         "lever": "Доверие",
-        "change": "Добавить понятное подтверждение надёжности и фиксированных условий",
+        "change": "Убрать давление сроком; новые свойства продукта не добавлять",
         "replace": (r"[,;]?\s*только сегодня", ""),
-        "add": "Все условия зафиксированы в договоре и видны в приложении до оформления.",
+        "copy_only": True,
     },
     {
         "id": "switch",
@@ -73,9 +73,9 @@ LEVERS = [
         "id": "channel",
         "match": ["канал", "неудобн"],
         "lever": "Канал оформления",
-        "change": "Дать оформить так, как удобно сегменту: в отделении или с сотрудником",
-        "replace": (r"только в приложении|только онлайн", "в приложении, в отделении или по телефону"),
-        "add": "Оформить можно в отделении или по телефону с помощью сотрудника.",
+        "change": "Изменить только канал: вместо приложения использовать отделение, уже представленное в другом варианте",
+        "replace": (r"только в приложении|только онлайн", "только в отделении"),
+        "copy_only": True,
     },
     {
         "id": "setup",
@@ -124,8 +124,9 @@ LEVERS = [
         "id": "frequency",
         "match": ["спам", "уведомлен"],
         "lever": "Тон уведомления",
-        "change": "Сформулировать срок нейтрально",
+        "change": "Сформулировать срок нейтрально, не меняя условия",
         "replace": (r"\bтолько сегодня\b", "до конца дня"),
+        "copy_only": True,
     },
 ]
 
@@ -143,7 +144,14 @@ def _sentences(text: str) -> list[str]:
 
 
 def rewrite(text: str, lever: dict) -> dict:
-    """Черновик нового текста по правилу и список изменений для показа «было → стало»."""
+    """Безопасный однофакторный черновик без выдуманных банковских условий.
+
+    Автоматически разрешены только редакция тона и канал, уже присутствующий
+    в альтернативе. Цена, ставка, бонусы, защита и другие свойства продукта
+    требуют отдельного согласования и здесь не генерируются.
+    """
+    if not lever.get("copy_only"):
+        return {"proposal": None, "removed": [], "added": []}
     removed, added, kept = [], [], []
     for sentence in _sentences(text):
         if lever.get("drop") and re.search(lever["drop"], sentence, re.IGNORECASE):
@@ -176,15 +184,24 @@ def _leader(report: dict) -> str | None:
 
 
 def _check_size(rate: float, ceiling: float) -> int | None:
-    """Ответов на вариант, чтобы в живом тесте заметить половину потолка эффекта."""
-    target = min(0.99, rate + ceiling / 2)
-    if target - rate < MIN_DIFFERENCE:
-        return None
-    return sample_size(rate, target)
+    """Единый плановый ориентир; синтетические rate/ceiling не задают выборку."""
+    return sample_size_for_mde(DEFAULT_BASELINE_RATE, DEFAULT_MDE)
 
 
 def _pp(value: float) -> str:
     return f"{value * 100:.1f}".replace(".", ",") + "%"
+
+
+def _scenario_rewrite(record: dict, leader: str, lever: dict) -> dict:
+    if lever["id"] == "channel":
+        alternatives = [
+            text
+            for variant, text in record["scenario"]["variants"].items()
+            if variant != leader and "отделен" in text.lower()
+        ]
+        if not alternatives:
+            return {"proposal": None, "removed": [], "added": []}
+    return rewrite(record["scenario"]["variants"][leader], lever)
 
 
 def _objection_items(record: dict, leader: str, total: int) -> list[dict]:
@@ -218,7 +235,7 @@ def _objection_items(record: dict, leader: str, total: int) -> list[dict]:
     items = []
     for lever_id, group in groups.items():
         lever, rows = group["lever"], sorted(group["rows"], key=lambda r: (-r["count"], str(r["segment"])))
-        draft = rewrite(text, lever)
+        draft = _scenario_rewrite(record, leader, lever)
         if draft["proposal"] is None:
             continue
         main = rows[0]
@@ -319,7 +336,13 @@ def suggest(record: dict, limit: int = MAX_HYPOTHESES) -> dict:
     candidates = _segment_items(record, leader, total) + _objection_items(record, leader, total)
     candidates.sort(key=lambda h: (-h["audience_pp"], -h["ceiling_pp"], h["lever_id"], h["segments"]))
     items = [
-        {**item, "id": f"h{i}", "stable_id": stable_identity(item)}
+        {**item, "id": f"h{i}", "stable_id": stable_identity(item), "approval_required": True}
         for i, item in enumerate(candidates[:limit], 1)
     ]
-    return {"leader": leader, "items": items}
+    return {
+        "leader": leader,
+        "items": items,
+        "limitations": "Показаны только однофакторные изменения, уже допустимые исходными вариантами. "
+        "Если оснований недостаточно, новые ставки, бонусы, каналы и защитные механики не предлагаются: "
+        "их нужно согласовать с владельцем продукта и комплаенсом до запуска.",
+    }

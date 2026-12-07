@@ -12,10 +12,12 @@ from collections import OrderedDict
 
 from fastapi import HTTPException, Request
 
+from ..audiences import AudienceStore
 from ..auth import AuthStore, digest
 from ..comparison import compare_runs
 from ..experiments import MAX_IMPORT_BYTES, attach_validation
 from ..jobs import Jobs
+from ..oidc import OIDCClient, OIDCConfig
 from ..reporting import export_csv, export_json
 from ..run_recovery import RunRecoveryStore
 from ..runs import RunSettings, run_experiment
@@ -23,6 +25,7 @@ from ..scenarios import SCENARIOS
 from ..storage import StorageError
 from ..summary import team_summary
 from ..survey_materials import survey_kit, survey_template
+from ..surveys import LiveSurveyStore
 from ..validate import load_survey
 
 
@@ -53,10 +56,18 @@ class Runtime:
 
     def __init__(self, path, mode, *, persist_runs=False):
         self.mode = mode
+        public_demo = os.getenv("DVOINIK_PUBLIC_DEMO", "0")
+        if public_demo not in {"0", "1"}:
+            raise ValueError("DVOINIK_PUBLIC_DEMO принимает 0 или 1.")
+        self.public_demo = public_demo == "1"
         persist_runs = persist_runs and mode == "local"
-        self.auth = AuthStore(path, allow_demo=mode == "demo", persist_runs=persist_runs)
+        self.auth = AuthStore(path, allow_demo=mode == "demo" or self.public_demo, persist_runs=persist_runs)
         journal = RunRecoveryStore(self.auth) if persist_runs else None
         self.jobs = Jobs(self.auth, deploy_lock=os.getenv("DVOINIK_DEPLOY_LOCK"), journal=journal)
+        self.surveys = LiveSurveyStore(self.auth)
+        self.audiences = AudienceStore(self.auth)
+        oidc_config = OIDCConfig.from_env() if mode == "local" else None
+        self.oidc = OIDCClient(oidc_config) if oidc_config else None
         self.snapshots = SessionSnapshots()
 
     def accessible(self, token, record_id):
@@ -82,6 +93,12 @@ class Runtime:
                     return pending
                 raise HTTPException(404, str(exc)) from exc
             raise
+
+    def owned(self, token, record_id):
+        record = self.accessible(token, record_id)
+        if record.get("access") == "read":
+            raise HTTPException(403, "Доступ только для чтения и экспорта.")
+        return record
 
     @staticmethod
     def checked_text(value, label):
@@ -136,6 +153,7 @@ class Runtime:
             return copy.deepcopy(preview)
 
     def save_validation(self, token, record_id, content, base_validation, protocol=None):
+        self.owned(token, record_id)
         preview = self.checked_validation(token, record_id, content, protocol)["record"]
         record = self.auth.workspace(token).save(preview, expected_validation=base_validation)
         self.jobs.reconcile_saved(token, record)
@@ -147,6 +165,7 @@ class Runtime:
         return record
 
     def issue(self, token, record, options):
+        record = {key: value for key, value in record.items() if key != "access"}
         formats = {
             "record": {"json", "csv"},
             "validation": {"json", "csv"},

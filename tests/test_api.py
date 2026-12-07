@@ -1147,7 +1147,7 @@ def test_insights_include_hypotheses_and_rewrite_requires_llm_record(app, monkey
     sample = client.get("/api/sample/student_card").json()
     data = client.post("/api/insights", json={"record_id": sample["id"], "segment": "all"}).json()
     assert data["hypotheses"] == suggest(sample)
-    assert data["hypotheses"]["items"]
+    assert data["hypotheses"]["items"] == []
     body = {"record_id": sample["id"], "hypothesis_id": "h1"}
     refused = client.post("/api/hypotheses/rewrite", json=body)
     assert refused.status_code == 422 and "LLM" in refused.json()["detail"]
@@ -1163,6 +1163,20 @@ def test_insights_include_hypotheses_and_rewrite_requires_llm_record(app, monkey
         return "Новый текст от модели."
 
     monkeypatch.setattr(research, "rewrite_offer", fake)
+    monkeypatch.setattr(
+        research,
+        "suggest",
+        lambda record: {
+            "leader": "A",
+            "items": [
+                {
+                    "id": "h1",
+                    "base_text": record["scenario"]["variants"]["A"],
+                    "proposal": "Нейтральная формулировка без изменения условий.",
+                }
+            ],
+        },
+    )
     ok = client.post("/api/hypotheses/rewrite", json={"record_id": rid, "hypothesis_id": "h1"})
     assert ok.status_code == 200, ok.text
     assert ok.json() == {"id": "h1", "proposal": "Новый текст от модели.", "method": "llm"}

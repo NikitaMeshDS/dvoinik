@@ -1,4 +1,5 @@
-import type { Ref } from "react";
+import { useEffect, useState, type Ref } from "react";
+import { Button, Notice } from "../../components";
 import { decimal, percent, LoadingState } from "../../components";
 import type { LivePlan as Plan } from "./types";
 export default function LivePlan({
@@ -6,12 +7,43 @@ export default function LivePlan({
   analyticsError = "",
   mock,
   headingRef,
+  onPlanningChange,
 }: {
   plan: Plan | undefined;
   analyticsError?: string;
   mock: boolean;
   headingRef?: Ref<HTMLHeadingElement>;
+  onPlanningChange?: (value: { baseline_rate: number; mde: number }) => void;
 }) {
+  const [baseline, setBaseline] = useState("50");
+  const [mde, setMde] = useState("10");
+  const [validationError, setValidationError] = useState("");
+  useEffect(() => {
+    if (plan) {
+      setBaseline(String(plan.baseline_rate * 100));
+      setMde(String(plan.mde * 100));
+    }
+  }, [plan?.baseline_rate, plan?.mde]);
+  const updatePlan = (event: React.FormEvent) => {
+    event.preventDefault();
+    const baselineRate = Number(baseline) / 100;
+    const effect = Number(mde) / 100;
+    if (
+      !Number.isFinite(baselineRate) ||
+      !Number.isFinite(effect) ||
+      baselineRate < 0.01 ||
+      baselineRate > 0.99 ||
+      effect < 0.02 ||
+      effect > Math.min(0.5, baselineRate, 1 - baselineRate)
+    ) {
+      setValidationError(
+        "Укажите базовую долю 1–99% и MDE от 2 п.п. в пределах доступного диапазона доли.",
+      );
+      return;
+    }
+    setValidationError("");
+    onPlanningChange?.({ baseline_rate: baselineRate, mde: effect });
+  };
   return (
     <section className="live-plan" aria-label="План живой проверки">
       <div className="section-heading">
@@ -36,14 +68,48 @@ export default function LivePlan({
         <div className="live-plan-grid">
           <div>
             <h3>Сколько ответов нужно</h3>
+            <Notice>
+              Объём опроса считается от ваших допущений, а не от разницы в
+              симуляции. Крайние синтетические доли не используются как прогноз.
+            </Notice>
+            <form className="planning-assumptions" onSubmit={updatePlan}>
+              <label className="field">
+                <span>Ожидаемая базовая доля, %</span>
+                <input
+                  type="number"
+                  min="1"
+                  max="99"
+                  step="1"
+                  value={baseline}
+                  onChange={(event) => setBaseline(event.target.value)}
+                  required
+                />
+              </label>
+              <label className="field">
+                <span>Минимальный значимый эффект (MDE), п.п.</span>
+                <input
+                  type="number"
+                  min="2"
+                  max="50"
+                  step="1"
+                  value={mde}
+                  onChange={(event) => setMde(event.target.value)}
+                  required
+                />
+              </label>
+              <Button kind="primary" type="submit">
+                Пересчитать выборку
+              </Button>
+            </form>
+            {validationError && <Notice kind="error">{validationError}</Notice>}
             {plan.comparisons.length ? (
               <div className="table-scroll">
                 <table className="data-table">
                   <thead>
                     <tr>
                       <th>Сравнение</th>
-                      <th>В симуляции</th>
-                      <th>Оценок на предложение</th>
+                      <th>Наблюдение в симуляции</th>
+                      <th>Оценок на предложение при заданном MDE</th>
                     </tr>
                   </thead>
                   <tbody>

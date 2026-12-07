@@ -34,6 +34,7 @@ export default function Workspace({
     drafts = useDrafts(catalog, session),
     report = useRecord(route);
   const { record } = report;
+  const manager = session.user.role === "manager";
   const [cancelBusy, setCancelBusy] = useState(false);
   const [dismissBusy, setDismissBusy] = useState<string | null>(null);
   const [runBusy, setRunBusy] = useState(false),
@@ -231,22 +232,29 @@ export default function Workspace({
             </p>
           )
         ) : route === "create" ? (
-          <Composer
-            catalog={catalog}
-            draft={drafts.draft!}
-            step={drafts.step}
-            onStepChange={drafts.setStep}
-            draftStatus={drafts.status}
-            backups={drafts.backups}
-            onResolveBackup={drafts.resolveBackup}
-            onReset={drafts.reset}
-            onChange={drafts.update}
-            onTemplate={drafts.choose}
-            onRun={start}
-            demo={session.user.role === "demo"}
-            busy={runBusy}
-            activeRun={Boolean(runs.active)}
-          />
+          manager ? (
+            <Notice>
+              Роль руководителя предназначена для чтения, сравнения и экспорта.
+              Новое исследование создаёт product manager или исследователь.
+            </Notice>
+          ) : (
+            <Composer
+              catalog={catalog}
+              draft={drafts.draft!}
+              step={drafts.step}
+              onStepChange={drafts.setStep}
+              draftStatus={drafts.status}
+              backups={drafts.backups}
+              onResolveBackup={drafts.resolveBackup}
+              onReset={drafts.reset}
+              onChange={drafts.update}
+              onTemplate={drafts.choose}
+              onRun={start}
+              demo={session.user.role === "demo"}
+              busy={runBusy}
+              activeRun={Boolean(runs.active)}
+            />
+          )
         ) : route.startsWith("report/") ? (
           record ? (
             <Report
@@ -272,6 +280,7 @@ export default function Workspace({
               onError={onError}
               pending={archive.pending[record.id]?.error}
               onRetry={retry}
+              readOnly={manager || record.access === "read"}
             />
           ) : report.error ? (
             <Notice kind="error">
@@ -384,6 +393,7 @@ export default function Workspace({
               loading={archive.loading}
               error={archive.error}
               onReload={archive.reload}
+              readOnly={manager}
             />
           </>
         )}

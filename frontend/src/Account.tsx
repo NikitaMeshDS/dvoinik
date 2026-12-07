@@ -5,15 +5,36 @@ import { Brand, Button, Heading, Notice } from "./components";
 import type { User } from "./types";
 export function Login({
   onSubmit,
+  onDemo,
   busy,
   error,
 }: {
   onSubmit: (username: string, password: string) => void;
+  onDemo?: () => void;
   busy: boolean;
   error: string;
 }) {
   const [username, setUsername] = useState(""),
-    [password, setPassword] = useState("");
+    [password, setPassword] = useState(""),
+    [demoAvailable, setDemoAvailable] = useState(false),
+    [oidcAvailable, setOidcAvailable] = useState(false);
+  useEffect(() => {
+    let alive = true;
+    api
+      .request<{ demo_available: boolean; oidc_available: boolean }>(
+        "/public/config",
+      )
+      .then((value) => {
+        if (alive) {
+          setDemoAvailable(value.demo_available);
+          setOidcAvailable(value.oidc_available);
+        }
+      })
+      .catch(() => {});
+    return () => {
+      alive = false;
+    };
+  }, []);
   const submit = (event: FormEvent) => {
     event.preventDefault();
     if (!busy) onSubmit(username, password);
@@ -83,6 +104,28 @@ export function Login({
             {busy ? "Входим…" : "Войти"}
             <ArrowRight size={18} />
           </Button>
+          {oidcAvailable && (
+            <>
+              <a className="button" href="/api/oidc/start">
+                Войти через корпоративный SSO
+              </a>
+              <p className="help">
+                После проверки провайдера сервис откроет только заранее
+                созданный активный аккаунт. Автоматической регистрации нет.
+              </p>
+            </>
+          )}
+          {demoAvailable && onDemo && (
+            <>
+              <Button type="button" disabled={busy} onClick={onDemo}>
+                Открыть публичное демо
+              </Button>
+              <p className="help">
+                Демо использует только эвристику и отдельное общее пространство.
+                Оно не даёт доступа к личным архивам команды.
+              </p>
+            </>
+          )}
           <small>
             Учётную запись создаёт администратор команды.
             <br />
@@ -139,7 +182,7 @@ export function Administration({
     <>
       <Heading
         title="Доступ команды"
-        description="Управляйте доступом к сервису. Архив каждого пользователя остаётся личным."
+        description="Управляйте аккаунтами. Доступ к отдельному исследованию выдаёт его владелец."
       />
       <div className="user-list">
         {users.map((u) => (
@@ -151,7 +194,11 @@ export function Administration({
               <strong>{u.name}</strong>
               <small>
                 {u.username} ·{" "}
-                {u.role === "admin" ? "Администратор" : "Исследователь"}
+                {u.role === "admin"
+                  ? "Администратор"
+                  : u.role === "manager"
+                    ? "Руководитель · только чтение"
+                    : "Исследователь"}
                 {u.id === current.id ? " · Вы" : ""}
               </small>
             </div>
@@ -176,6 +223,11 @@ export function Administration({
           </code>
           <br />
           <code>python manage.py reset-password --username colleague</code>
+          <br />
+          <code>
+            python manage.py create-user --username manager --name Руководитель
+            --role manager
+          </code>
         </div>
       </details>
     </>

@@ -11,6 +11,14 @@ services:
     environment:
       DVOINIK_AUTH_MODE: local
       DVOINIK_MOCK: "0"
+      # Публичный origin/демо/OIDC выключены по умолчанию; реальные секреты не коммитятся.
+      DVOINIK_PUBLIC_ORIGIN: ${DVOINIK_PUBLIC_ORIGIN:-}
+      DVOINIK_HTTPS_ONLY: ${DVOINIK_HTTPS_ONLY:-0}
+      DVOINIK_PUBLIC_DEMO: ${DVOINIK_PUBLIC_DEMO:-0}
+      DVOINIK_OIDC_ISSUER: ${DVOINIK_OIDC_ISSUER:-}
+      DVOINIK_OIDC_CLIENT_ID: ${DVOINIK_OIDC_CLIENT_ID:-}
+      DVOINIK_OIDC_CLIENT_SECRET: ${DVOINIK_OIDC_CLIENT_SECRET:-}
+      DVOINIK_OIDC_USERNAME_CLAIM: ${DVOINIK_OIDC_USERNAME_CLAIM:-preferred_username}
       LLM_BASE_URL: http://ollama:11434/v1
       LLM_MODEL: qwen2.5:7b-instruct
       LLM_API_KEY: ollama
