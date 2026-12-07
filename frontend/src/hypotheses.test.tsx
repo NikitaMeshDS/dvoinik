@@ -76,7 +76,7 @@ it("offers LLM rewrite only for LLM studies and explains empty results", () => {
   );
   expect(screen.getByText("Переписать моделью")).toBeTruthy();
   rerender(<Hypotheses record={record} data={{ leader: "C", items: [] }} />);
-  expect(screen.getByText(/Недостаточно оснований/)).toBeTruthy();
+  expect(screen.getByText(/Частых причин отказа/)).toBeTruthy();
 });
 it("builds an A/B draft on the affected segments", () => {
   const draft = draftFromHypothesis(record, hypothesis, "Новый текст.", true);
