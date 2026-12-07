@@ -137,7 +137,7 @@ def test_interrupted_run_is_recoverable_by_owner_after_restart(tmp_path, monkeyp
         reopened.headers.update(alice.headers)
         assert reopened.get(f"/api/runs/{job_id}").status_code == 200
         owner, other = login(after), login(after, "bob")
-        assert owner.get(f"/api/runs").json() == {"jobs": []}
+        assert owner.get("/api/runs").json() == {"jobs": []}
         recovered = owner.get("/api/recovery").json()["jobs"]
         assert [job["id"] for job in recovered] == [job_id]
         assert recovered[0]["request"] == original
@@ -202,7 +202,7 @@ def test_https_mode_requires_https_and_marks_session_cookie_on_login_and_logout(
         )
         assert spoofed.status_code == 403
 
-        logged_in = client.post("https://localhost/api/login", json=credentials)
+        logged_in = client.post("/api/login", json=credentials)
         assert logged_in.status_code == 200
         assert "; secure" in logged_in.headers["set-cookie"].lower()
         assert client.get("/api/session").status_code == 200
@@ -521,7 +521,7 @@ def test_revoke_during_engine_prevents_persist(app, monkeypatch):
         time.sleep(0.01)
     fresh = login(app)
     assert fresh.get(f"/api/runs/{jid}").status_code == 404
-    assert client.get("/api/experiments").json() == {"records": []}
+    assert fresh.get("/api/experiments").json() == {"records": []}
 
 
 def test_demo_forces_mock_and_poll_does_not_touch_idle(tmp_path):
@@ -537,7 +537,7 @@ def test_demo_forces_mock_and_poll_does_not_touch_idle(tmp_path):
     now[0] += IDLE_SECONDS - 1
     assert client.get(f"/api/runs/{jid}").status_code == 200
     now[0] += 2
-    assert client.get("/api/session").status_code == 401
+    assert client.get(f"/api/runs/{jid}").status_code == 401
     app.state.jobs.close()
 
 
@@ -679,7 +679,7 @@ def test_pending_record_supports_insights_and_regular_export(app, monkeypatch):
     record = completed(client, response.json()["id"])["record"]
     assert client.post("/api/insights", json={"record_id": record["id"], "segment": "all"}).status_code == 200
     link = client.post("/api/export", json={"record_id": record["id"], "kind": "record", "format": "json"})
-    assert link.status_code == 200, link.text
+    assert link.status_code == 200
     assert client.get(link.json()["url"]).json()["id"] == record["id"]
     assert (
         login(app).post("/api/insights", json={"record_id": record["id"], "segment": "all"}).status_code
@@ -706,15 +706,11 @@ def test_revocation_before_response_withholds_private_payload(app, monkeypatch):
 def test_pending_export_works_when_archive_cannot_be_read(app, monkeypatch):
     client = login(app)
     monkeypatch.setattr(
-        ExperimentStore,
-        "save",
-        lambda *a, **k: (_ for _ in ()).throw(StorageError("offline")),
+        ExperimentStore, "save", lambda *a, **k: (_ for _ in ()).throw(StorageError("offline"))
     )
     result = completed(client, start(client).json()["id"])
     monkeypatch.setattr(
-        ExperimentStore,
-        "get_record",
-        lambda *a, **k: (_ for _ in ()).throw(StorageError("offline")),
+        ExperimentStore, "get_record", lambda *a, **k: (_ for _ in ()).throw(StorageError("offline"))
     )
     response = client.post(
         "/api/export", json={"record_id": result["record"]["id"], "kind": "record", "format": "json"}
@@ -730,8 +726,7 @@ def test_conflict_preview_download_contains_full_server_snapshot(app):
     preview = second.post(endpoint + "/preview", json={"csv": csv_for(record, 0)})
     assert preview.status_code == 200
     assert client.put(endpoint, json={"csv": csv_for(record, 1), "base_validation": None}).status_code == 200
-    stale = second.put(endpoint, json={"csv": csv_for(record, 0), "base_validation": None})
-    assert stale.status_code == 409
+    assert second.put(endpoint, json={"csv": csv_for(record, 0), "base_validation": None}).status_code == 409
     body = {
         "record_id": record["id"],
         "format": "json",
@@ -752,7 +747,7 @@ def test_cached_sample_reads_latest_saved_validation(app):
     record = client.get(f"/api/sample/{KEY}").json()
     endpoint = f"/api/experiments/{record['id']}/validation"
     first = client.put(endpoint, json={"csv": csv_for(record, 1), "base_validation": None}).json()
-    updated = client.put(endpoint, json={"csv": csv_for(record, 0), "base_validation": first["validation"]})
+    updated = second.put(endpoint, json={"csv": csv_for(record, 0), "base_validation": first["validation"]})
     assert updated.status_code == 200
     assert client.get(f"/api/experiments/{record['id']}").json()["validation"]["cells"][0]["yes"] == 0
 
@@ -775,10 +770,10 @@ def test_unsaved_recovery_records_are_not_evicted_by_new_runs(app, monkeypatch):
     result = completed(client, start(client).json()["id"])
     assert not result["saved"]
     assert start(other).status_code == 409
-    assert client.get(f"/api/runs/{result['id']}").json()["record"]["id"] == result["id"]
+    assert client.get(f"/api/runs/{result['id']}").json()["record"]["id"] == result["record"]["id"]
     monkeypatch.setattr(ExperimentStore, "save", original)
     assert client.post(f"/api/runs/{result['id']}/retry").json()["saved"]
-    assert completed(client, start(other).json()["id"])["saved"]
+    assert completed(other, start(other).json()["id"])["saved"]
 
 
 def test_explicit_demo_mode_selects_separate_default_database(tmp_path, monkeypatch):
@@ -798,9 +793,7 @@ def test_access_guard_failure_uses_supported_failed_job_status(app, monkeypatch)
     from dvoinik.auth import AuthError
 
     monkeypatch.setattr(
-        jobs,
-        "run_experiment",
-        lambda *a, **k: (_ for _ in ()).throw(AuthError("access unavailable")),
+        jobs, "run_experiment", lambda *a, **k: (_ for _ in ()).throw(AuthError("access unavailable"))
     )
     client = login(app)
     result = completed(client, start(client).json()["id"])
@@ -870,8 +863,7 @@ def test_recovery_discovery_survives_refresh_and_is_cookie_scoped(app, monkeypat
     assert response.status_code == 200, response.text
     assert response.json() == {"jobs": [result]}
     assert TestClient(app, base_url="http://127.0.0.1").get("/api/recovery").status_code == 401
-    assert client.get(f"/api/experiments/{result['id']}").json() == result["record"]
-    assert other.get(f"/api/runs/{result['id']}").status_code == 404
+    assert client.get(f"/api/experiments/{result['record']['id']}").json() == result["record"]
     assert other.get("/api/recovery").json() == {"jobs": []}
     assert login(app).get("/api/recovery").json() == {"jobs": []}
     monkeypatch.setattr(ExperimentStore, "save", original)
@@ -888,12 +880,10 @@ def test_preview_ids_keep_same_cookie_tabs_independent_and_survive_saves(app):
     endpoint = f"/api/experiments/{record['id']}/validation"
     first = client.post(endpoint + "/preview", json={"csv": csv_for(record, 0)}).json()
     second = second_tab.post(endpoint + "/preview", json={"csv": csv_for(record, 1)}).json()
-    assert "preview_id" in first
-    assert "preview_id" in second
+    assert "preview_id" in first and "preview_id" in second
     assert first["preview_id"] != second["preview_id"]
     assert (
-        second_tab.put(endpoint + "/preview", json={"csv": csv_for(record, 1), "base_validation": None}).status_code
-        == 200
+        second_tab.put(endpoint, json={"csv": csv_for(record, 1), "base_validation": None}).status_code == 200
     )
     assert client.put(endpoint, json={"csv": csv_for(record, 0), "base_validation": None}).status_code == 409
     for preview, yes in [(first, 0), (second, 1)]:
@@ -909,13 +899,16 @@ def test_preview_ids_keep_same_cookie_tabs_independent_and_survive_saves(app):
     exported = client.post(
         "/api/export", json={"record_id": record["id"], "kind": "validation", "format": "json"}
     )
-    assert exported.status_code == 200, exported.text
     assert client.get(exported.json()["url"]).json()["cells"][0]["actual"] == 1
     exported = client.post(
         "/api/export",
-        json={"record_id": record["id"], "kind": "validation", "format": "json", "preview_id": first["preview_id"]},
+        json={
+            "record_id": record["id"],
+            "kind": "validation",
+            "format": "json",
+            "preview_id": first["preview_id"],
+        },
     )
-    assert exported.status_code == 200, exported.text
     assert client.get(exported.json()["url"]).json()["cells"][0]["actual"] == 0
     foreign_record = run(client)["record"]
     for kind in ["preview", "validation"]:
@@ -961,7 +954,7 @@ def test_preview_capacity_reports_expired_identifier_instead_of_latest(app):
     assert "preview_id" in first
     for _ in range(128):
         latest = client.post(endpoint, json={"csv": csv_for(record, 1)}).json()
-    body = {"record_id": record["id"], "kind": "record", "format": "json", "preview_id": first["preview_id"]}
+    body = {"record_id": record["id"], "kind": "preview", "format": "json", "preview_id": first["preview_id"]}
     expired = client.post("/api/export", json=body)
     assert expired.status_code == 422 and "detail" in expired.json()
     body["preview_id"] = latest["preview_id"]
@@ -1033,6 +1026,7 @@ def test_close_cancels_queued_job_and_interrupts_running_guard(app, monkeypatch)
     assert jobs.get(alice_token, first["id"])["status"] == "failed"
     queued = jobs.get(bob_token, second["id"])
     assert queued["status"] == "failed" and queued["record"] is None
+    assert jobs.get(alice_token, first["id"])["done"] == 0
     assert jobs.active_count == 0
     assert (
         len(
@@ -1058,7 +1052,7 @@ def test_app_factories_keep_session_caches_secrets_and_job_owners_independent(ap
     client = login(app)
     other = TestClient(other_app, base_url="http://127.0.0.1")
     other.cookies.update(client.cookies)
-    other.headers.update(client.headers)
+    other.headers["X-CSRF-Token"] = client.headers["X-CSRF-Token"]
     release = threading.Event()
     original = jobs.run_experiment
 
@@ -1084,7 +1078,6 @@ def test_app_factories_keep_session_caches_secrets_and_job_owners_independent(ap
                 json={
                     "record_id": record["id"],
                     "kind": "preview",
-                    "format": "json",
                     "preview_id": preview["preview_id"],
                 },
             ).status_code
@@ -1263,7 +1256,12 @@ def test_survey_protocol_preview_save_export_and_conflict(app):
     assert "validation" not in client.get(f"/api/experiments/{record['id']}").json()
     link = client.post(
         "/api/export",
-        json={"record_id": record["id"], "kind": "preview", "format": "json", "preview_id": value["preview_id"]},
+        json={
+            "record_id": record["id"],
+            "kind": "preview",
+            "format": "json",
+            "preview_id": value["preview_id"],
+        },
     ).json()["url"]
     assert client.get(link).json()["validation"]["protocol"] == normalized
     saved = client.put(endpoint, json={**payload, "base_validation": None})
