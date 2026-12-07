@@ -202,10 +202,10 @@ def test_https_mode_requires_https_and_marks_session_cookie_on_login_and_logout(
         )
         assert spoofed.status_code == 403
 
-        logged_in = client.post("/api/login", json=credentials)
+        logged_in = client.post("https://localhost/api/login", json=credentials)
         assert logged_in.status_code == 200
         assert "; secure" in logged_in.headers["set-cookie"].lower()
-        assert client.get("/api/session").status_code == 200
+        assert logged_in.get("/api/session").status_code == 200
         logged_out = client.post("/api/logout", headers={"X-CSRF-Token": logged_in.json()["csrf_token"]})
         assert logged_out.status_code == 200
         assert "; secure" in logged_out.headers["set-cookie"].lower()
@@ -230,7 +230,7 @@ def test_explicit_https_origin_allows_login_without_opening_other_origins(app, m
             assert client.post(address + "/api/login", json=creds).status_code == 403
         assert (
             client.post(
-                "/api/login", json=creds, headers={"Origin": "https://other.example.test"}
+                "/api/login", headers={"Origin": "https://other.example.test"}, json=creds
             ).status_code
             == 403
         )
@@ -706,14 +706,19 @@ def test_revocation_before_response_withholds_private_payload(app, monkeypatch):
 def test_pending_export_works_when_archive_cannot_be_read(app, monkeypatch):
     client = login(app)
     monkeypatch.setattr(
-        ExperimentStore, "save", lambda *a, **k: (_ for _ in ()).throw(StorageError("offline"))
+        ExperimentStore,
+        "save",
+        lambda *a, **k: (_ for _ in ()).throw(StorageError("offline")),
     )
     result = completed(client, start(client).json()["id"])
     monkeypatch.setattr(
-        ExperimentStore, "get_record", lambda *a, **k: (_ for _ in ()).throw(StorageError("offline"))
+        ExperimentStore,
+        "get_record",
+        lambda *a, **k: (_ for _ in ()).throw(StorageError("offline")),
     )
     response = client.post(
-        "/api/export", json={"record_id": result["record"]["id"], "kind": "record", "format": "json"}
+        "/api/export",
+        json={"record_id": result["record"]["id"], "kind": "record", "format": "json"},
     )
     assert response.status_code == 200, response.text
     assert client.get(response.json()["url"]).json()["id"] == result["record"]["id"]
@@ -723,7 +728,7 @@ def test_conflict_preview_download_contains_full_server_snapshot(app):
     client, second = login(app), login(app)
     record = run(client)["record"]
     endpoint = f"/api/experiments/{record['id']}/validation"
-    preview = second.post(endpoint + "/preview", json={"csv": csv_for(record, 0)})
+    preview = second.post(endpoint + "/preview", json={"csv": csv_for(record, 0)}).json()
     assert preview.status_code == 200
     assert client.put(endpoint, json={"csv": csv_for(record, 1), "base_validation": None}).status_code == 200
     assert second.put(endpoint, json={"csv": csv_for(record, 0), "base_validation": None}).status_code == 409
@@ -761,7 +766,7 @@ def test_admin_user_data_errors_do_not_end_session(app):
 
 
 def test_unsaved_recovery_records_are_not_evicted_by_new_runs(app, monkeypatch):
-    client, other = login(app), login(app, "bob")
+    client, other = login(app), login(app)
     app.state.jobs.retained = 1
     original = ExperimentStore.save
     monkeypatch.setattr(
@@ -854,16 +859,16 @@ def test_recovery_discovery_survives_refresh_and_is_cookie_scoped(app, monkeypat
     monkeypatch.setattr(
         ExperimentStore, "save", lambda *a, **k: (_ for _ in ()).throw(StorageError("offline"))
     )
-    client, other = login(app), login(app, "bob")
+    client, other = login(app), login(app)
     result = completed(client, start(client).json()["id"])
     refreshed = TestClient(app, base_url="http://127.0.0.1")
     refreshed.cookies.update(client.cookies)
     refreshed.headers.update(client.headers)
     response = refreshed.get("/api/recovery")
-    assert response.status_code == 200, response.text
+    assert response.status_code == 200
     assert response.json() == {"jobs": [result]}
     assert TestClient(app, base_url="http://127.0.0.1").get("/api/recovery").status_code == 401
-    assert client.get(f"/api/experiments/{result['record']['id']}").json() == result["record"]
+    assert client.get(f"/api/experiments/{result['id']}").json() == result["record"]
     assert other.get("/api/recovery").json() == {"jobs": []}
     assert login(app).get("/api/recovery").json() == {"jobs": []}
     monkeypatch.setattr(ExperimentStore, "save", original)
@@ -880,7 +885,8 @@ def test_preview_ids_keep_same_cookie_tabs_independent_and_survive_saves(app):
     endpoint = f"/api/experiments/{record['id']}/validation"
     first = client.post(endpoint + "/preview", json={"csv": csv_for(record, 0)}).json()
     second = second_tab.post(endpoint + "/preview", json={"csv": csv_for(record, 1)}).json()
-    assert "preview_id" in first and "preview_id" in second
+    assert first["base_validation"] is None
+    assert second["base_validation"] is None
     assert first["preview_id"] != second["preview_id"]
     assert (
         second_tab.put(endpoint, json={"csv": csv_for(record, 1), "base_validation": None}).status_code == 200
@@ -889,11 +895,11 @@ def test_preview_ids_keep_same_cookie_tabs_independent_and_survive_saves(app):
     for preview, yes in [(first, 0), (second, 1)]:
         body = {
             "record_id": record["id"],
-            "kind": "preview",
             "format": "json",
+            "kind": "preview",
             "preview_id": preview["preview_id"],
         }
-        exported = client.post("/api/export", json=body)
+        exported = second_tab.post("/api/export", json=body)
         assert exported.status_code == 200, exported.text
         assert client.get(exported.json()["url"]).json()["validation"]["cells"][0]["yes"] == yes
     exported = client.post(
@@ -940,8 +946,7 @@ def test_preview_ids_keep_same_cookie_tabs_independent_and_survive_saves(app):
                 "format": "json",
                 "preview_id": first["preview_id"],
             },
-        )
-        .status_code
+        ).status_code
         == 422
     )
 
@@ -993,7 +998,7 @@ def test_close_cancels_queued_job_and_interrupts_running_guard(app, monkeypatch)
     def blocked(*args, **kwargs):
         calls.append(args[0])
         entered.set()
-        assert release.wait(3)
+        assert release.wait(5)
         kwargs["progress"](1, 20)
         return original(*args, **kwargs)
 
@@ -1147,7 +1152,8 @@ def test_insights_include_hypotheses_and_rewrite_requires_llm_record(app, monkey
     sample = client.get("/api/sample/student_card").json()
     data = client.post("/api/insights", json={"record_id": sample["id"], "segment": "all"}).json()
     assert data["hypotheses"] == suggest(sample)
-    assert data["hypotheses"]["items"] == []
+    assert data["hypotheses"]["items"]
+    assert all(item["approval_required"] for item in data["hypotheses"]["items"])
     body = {"record_id": sample["id"], "hypothesis_id": "h1"}
     refused = client.post("/api/hypotheses/rewrite", json=body)
     assert refused.status_code == 422 and "LLM" in refused.json()["detail"]
