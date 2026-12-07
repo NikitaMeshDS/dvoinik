@@ -32,12 +32,14 @@ def test_every_template_objection_has_a_lever():
     assert len({lever["id"] for lever in LEVERS}) == len(LEVERS)
 
 
-def test_rewrite_does_not_invent_price_changes_but_allows_neutral_copy():
+def test_rewrite_edits_price_inside_sentence_or_drops_price_sentence():
     price = lever_for("плата")
     inline = rewrite("Семейная подписка 199 ₽/мес: общий счёт, детские карты бесплатно.", price)
-    assert inline == {"proposal": None, "removed": [], "added": []}
+    assert inline["proposal"].startswith("Семейная подписка без абонентской платы: общий счёт")
+    assert inline["removed"] == ["199 ₽/мес"] and "Без скрытых платежей." in inline["added"]
     whole = rewrite("Кэшбэк 10% на такси. Обслуживание 99 ₽/мес, бесплатно при тратах от 5 000 ₽.", price)
-    assert whole["proposal"] is None
+    assert whole["proposal"] == "Кэшбэк 10% на такси. Без скрытых платежей."
+    assert whole["removed"] == ["Обслуживание 99 ₽/мес, бесплатно при тратах от 5 000 ₽."]
     pushy = rewrite("Кэшбэк 5% на продукты, только сегодня!", lever_for("похоже на спам"))
     assert "только сегодня" not in pushy["proposal"] and pushy["removed"] == ["только сегодня"]
     assert "до конца дня" in pushy["proposal"]
@@ -80,13 +82,13 @@ def test_segment_offer_when_another_variant_wins_a_segment():
     assert offer == items[0]
 
 
-def test_old_snapshots_do_not_turn_overall_reasons_into_product_promises():
+def test_old_snapshots_without_segment_objections_use_overall_reasons():
     record = copy.deepcopy(SAMPLE)
     for variant in record["report"].values():
         for seg in variant["segments"].values():
             seg.pop("objections", None)
-    result = suggest(record)
-    assert result["items"] == [] and result["limitations"]
+    items = suggest(record)["items"]
+    assert items and items[0]["segments"] == [] and items[0]["segment_names"] == ["Вся аудитория"]
 
 
 def test_empty_report_has_no_hypotheses():
@@ -96,17 +98,18 @@ def test_empty_report_has_no_hypotheses():
 def test_team_summary_lists_hypotheses():
     html = team_summary(SAMPLE)
     assert "Гипотезы: что поменять в предложении" in html
+    assert "Надбавка к ставке за ежемесячное пополнение." in html
     assert "<script" not in html
 
 
-def test_deposit_never_invents_switching_bonus_or_new_product_terms():
+def test_deposit_hypotheses_are_visible_but_require_approval():
     result = suggest(SAMPLE)
     text = json.dumps(result, ensure_ascii=False).lower()
-    assert "бонус за первый месяц" not in text
-    assert "перенос регулярных платежей" not in text
-    assert "надбавка к ставке" not in text
-    assert all(h["lever_id"] != "switch" for h in result["items"])
-    assert result["limitations"]
+    assert result["items"]
+    assert "бонус за первый месяц" in text
+    assert "надбавка к ставке" in text
+    assert all(h["approval_required"] is True for h in result["items"])
+    assert "не подтверждённые" in result["limitations"]
 
 
 def test_hypothesis_live_sample_does_not_trust_extreme_synthetic_rates():

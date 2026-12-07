@@ -44,6 +44,33 @@
   color: var(--muted);
   font-size: 13px;
 }
+.online-survey-answers {
+  display: grid;
+  gap: 8px;
+  font-size: 14px;
+}
+.online-survey-answers ul {
+  display: grid;
+  gap: 6px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.online-survey-answers li {
+  display: flex;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 8px 20px;
+  padding-bottom: 6px;
+  border-bottom: 1px solid var(--line);
+}
+.online-survey-answers li span:last-child {
+  color: var(--muted);
+}
+.online-survey-next {
+  max-width: 65ch;
+  line-height: 1.55;
+}
 .online-survey-card .inline-actions {
   align-items: center;
 }
