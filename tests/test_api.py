@@ -1147,7 +1147,8 @@ def test_insights_include_hypotheses_and_rewrite_requires_llm_record(app, monkey
     sample = client.get("/api/sample/student_card").json()
     data = client.post("/api/insights", json={"record_id": sample["id"], "segment": "all"}).json()
     assert data["hypotheses"] == suggest(sample)
-    assert data["hypotheses"]["items"] == []
+    assert data["hypotheses"]["items"]
+    assert all(item["approval_required"] for item in data["hypotheses"]["items"])
     body = {"record_id": sample["id"], "hypothesis_id": "h1"}
     refused = client.post("/api/hypotheses/rewrite", json=body)
     assert refused.status_code == 422 and "LLM" in refused.json()["detail"]

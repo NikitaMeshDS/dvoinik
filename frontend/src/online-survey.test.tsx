@@ -138,6 +138,10 @@ it("creates a survey link and sends answers through the existing preview", async
     );
   });
   await screen.findByDisplayValue(window.location.origin + survey.url);
+  expect(screen.getByText("Ответы по вариантам")).toBeTruthy();
+  expect(screen.getByText("Вариант A")).toBeTruthy();
+  expect(screen.getByText("1 завершённых · 1 начали")).toBeTruthy();
+  expect(screen.getByText(/Чтобы увидеть ответы в результатах/)).toBeTruthy();
   await act(async () => {
     fireEvent.click(screen.getByRole("button", { name: "Сопоставить ответы" }));
   });

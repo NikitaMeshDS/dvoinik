@@ -58,9 +58,9 @@ LEVERS = [
         "id": "trust",
         "match": ["довер"],
         "lever": "Доверие",
-        "change": "Убрать давление сроком; новые свойства продукта не добавлять",
+        "change": "Добавить понятное подтверждение надёжности и фиксированных условий",
         "replace": (r"[,;]?\s*только сегодня", ""),
-        "copy_only": True,
+        "add": "Все условия зафиксированы в договоре и видны в приложении до оформления.",
     },
     {
         "id": "switch",
@@ -73,9 +73,9 @@ LEVERS = [
         "id": "channel",
         "match": ["канал", "неудобн"],
         "lever": "Канал оформления",
-        "change": "Изменить только канал: вместо приложения использовать отделение, уже представленное в другом варианте",
-        "replace": (r"только в приложении|только онлайн", "только в отделении"),
-        "copy_only": True,
+        "change": "Дать оформить так, как удобно сегменту: в отделении или с сотрудником",
+        "replace": (r"только в приложении|только онлайн", "в приложении, в отделении или по телефону"),
+        "add": "Оформить можно в отделении или по телефону с помощью сотрудника.",
     },
     {
         "id": "setup",
@@ -124,9 +124,8 @@ LEVERS = [
         "id": "frequency",
         "match": ["спам", "уведомлен"],
         "lever": "Тон уведомления",
-        "change": "Сформулировать срок нейтрально, не меняя условия",
+        "change": "Сформулировать срок нейтрально",
         "replace": (r"\bтолько сегодня\b", "до конца дня"),
-        "copy_only": True,
     },
 ]
 
@@ -144,14 +143,11 @@ def _sentences(text: str) -> list[str]:
 
 
 def rewrite(text: str, lever: dict) -> dict:
-    """Безопасный однофакторный черновик без выдуманных банковских условий.
+    """Черновик нового текста по правилу и список изменений для показа «было → стало».
 
-    Автоматически разрешены только редакция тона и канал, уже присутствующий
-    в альтернативе. Цена, ставка, бонусы, защита и другие свойства продукта
-    требуют отдельного согласования и здесь не генерируются.
+    Добавленные условия — сценарное предположение для исследователя, а не
+    подтверждённые свойства продукта. До запуска их проверяет владелец продукта.
     """
-    if not lever.get("copy_only"):
-        return {"proposal": None, "removed": [], "added": []}
     removed, added, kept = [], [], []
     for sentence in _sentences(text):
         if lever.get("drop") and re.search(lever["drop"], sentence, re.IGNORECASE):
@@ -192,18 +188,6 @@ def _pp(value: float) -> str:
     return f"{value * 100:.1f}".replace(".", ",") + "%"
 
 
-def _scenario_rewrite(record: dict, leader: str, lever: dict) -> dict:
-    if lever["id"] == "channel":
-        alternatives = [
-            text
-            for variant, text in record["scenario"]["variants"].items()
-            if variant != leader and "отделен" in text.lower()
-        ]
-        if not alternatives:
-            return {"proposal": None, "removed": [], "added": []}
-    return rewrite(record["scenario"]["variants"][leader], lever)
-
-
 def _objection_items(record: dict, leader: str, total: int) -> list[dict]:
     variant = record["report"][leader]
     segments = [(sid, s) for sid, s in variant.get("segments", {}).items() if s.get("objections")]
@@ -235,7 +219,7 @@ def _objection_items(record: dict, leader: str, total: int) -> list[dict]:
     items = []
     for lever_id, group in groups.items():
         lever, rows = group["lever"], sorted(group["rows"], key=lambda r: (-r["count"], str(r["segment"])))
-        draft = _scenario_rewrite(record, leader, lever)
+        draft = rewrite(text, lever)
         if draft["proposal"] is None:
             continue
         main = rows[0]
@@ -342,7 +326,7 @@ def suggest(record: dict, limit: int = MAX_HYPOTHESES) -> dict:
     return {
         "leader": leader,
         "items": items,
-        "limitations": "Показаны только однофакторные изменения, уже допустимые исходными вариантами. "
-        "Если оснований недостаточно, новые ставки, бонусы, каналы и защитные механики не предлагаются: "
-        "их нужно согласовать с владельцем продукта и комплаенсом до запуска.",
+        "limitations": "Это сценарные черновики по причинам отказа в симуляции, а не подтверждённые "
+        "свойства продукта или прогноз эффекта. Перед A/B-запуском проверьте единственный фактор "
+        "изменения и согласуйте все новые условия с владельцем продукта и комплаенсом.",
     }

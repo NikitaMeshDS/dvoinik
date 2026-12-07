@@ -143,13 +143,26 @@ export default function OnlineSurvey({
       )}
       {surveys.map((survey) => (
         <article className="online-survey-card" key={survey.id}>
-          <div className="online-survey-status">
+          <div className="online-survey-status" aria-live="polite">
             <strong>
               {survey.status === "open" ? "Идёт набор" : "Опрос закрыт"}
             </strong>
             <span>
               {survey.answered} завершённых · {survey.started} начали
             </span>
+          </div>
+          <div className="online-survey-answers">
+            <strong>Ответы по вариантам</strong>
+            <ul>
+              {Object.entries(survey.variants).map(([variant, counts]) => (
+                <li key={variant}>
+                  <span>Вариант {variant}</span>
+                  <span>
+                    {counts.answered} завершённых · {counts.started} начали
+                  </span>
+                </li>
+              ))}
+            </ul>
           </div>
           <label className="field">
             <span>Ссылка для участников</span>
@@ -185,6 +198,12 @@ export default function OnlineSurvey({
                 : "Сопоставить ответы"}
             </Button>
           </div>
+          <p className="help online-survey-next">
+            Чтобы увидеть ответы в результатах, нажмите «Сопоставить ответы».
+            Метрики появятся ниже, в блоке «Сопоставьте ответы». Проверьте их и
+            нажмите «Сохранить проверку» — только после этого сопоставление
+            закрепится в отчёте.
+          </p>
           <p className="help">Набор: {survey.recruitment}</p>
         </article>
       ))}
