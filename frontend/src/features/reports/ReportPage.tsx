@@ -13,6 +13,7 @@ import Voices from "./Voices";
 import ValidationPanel from "./ValidationPanel";
 import Hypotheses from "./Hypotheses";
 import OriginBanner from "./OriginBanner";
+import SharingPanel from "./SharingPanel";
 function leaderOf(record: Experiment) {
   const entries = Object.entries(record.report).filter(([, r]) => r.n);
   if (!entries.length) return Object.keys(record.report)[0];
@@ -37,6 +38,7 @@ export default function ReportPage({
   onError,
   pending,
   onRetry,
+  readOnly = false,
 }: {
   record: Experiment;
   initialTab?: ReportTab;
@@ -54,11 +56,13 @@ export default function ReportPage({
   onError: (error: unknown) => void;
   pending?: string;
   onRetry?: () => void;
+  readOnly?: boolean;
 }) {
   const [localTab, setLocalTab] = useState<ReportTab>(initialTab),
     [segment, setSegment] = useState("all"),
     [variant, setVariant] = useState(() => leaderOf(record)),
-    [decision, setDecision] = useState("all");
+    [decision, setDecision] = useState("all"),
+    [planning, setPlanning] = useState({ baseline_rate: 0.5, mde: 0.1 });
   const [surveyDirty, setSurveyDirty] = useState(false);
   const leave = useUnsavedSurvey(record.id, surveyDirty);
   const openRecord = onOpenRecord
@@ -89,7 +93,7 @@ export default function ReportPage({
     focusSurveyOnOpen.current = true;
     setTab("validation");
   };
-  const insights = useInsights(record, segment);
+  const insights = useInsights(record, segment, planning);
   const exportFile: ExportAction = (format, kind = "record", preview_id) => {
     void download("/export", {
       record_id: record.id,
@@ -111,7 +115,15 @@ export default function ReportPage({
         pending={pending}
         onRetry={onRetry}
         onExport={exportFile}
+        readOnly={readOnly}
       />
+      {!readOnly && !record.sample && <SharingPanel recordId={record.id} />}
+      {readOnly && (
+        <Notice>
+          Доступ только для чтения, сравнения и экспорта. Изменения выполняет
+          владелец исследования.
+        </Notice>
+      )}
       {insights.error && (
         <Notice kind="error">
           <strong>
@@ -179,7 +191,7 @@ export default function ReportPage({
             record={record}
             data={insights.base?.hypotheses}
             analyticsError={insights.baseError}
-            onTest={testHypothesis}
+            onTest={readOnly ? undefined : testHypothesis}
             checks={related.filter(
               (r) => r.scenario.origin?.record_id === record.id,
             )}
@@ -193,10 +205,12 @@ export default function ReportPage({
             onUpdated={onUpdated}
             onExport={exportFile}
             plan={insights.base?.plan}
+            onPlanningChange={setPlanning}
             analyticsError={insights.baseError}
             planHeadingRef={record.validation ? undefined : surveyHeading}
             metricsHeadingRef={record.validation ? surveyHeading : undefined}
             onDirtyChange={setSurveyDirty}
+            readOnly={readOnly}
           />
         </div>
       </section>

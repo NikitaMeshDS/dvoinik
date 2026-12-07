@@ -12,6 +12,7 @@ import { VARIANTS, TITLES, type Catalog, type Draft } from "./types";
 import LaunchReview from "./features/composer/LaunchReview";
 import RespondentPreview from "./features/composer/RespondentPreview";
 import AudienceDistribution from "./features/composer/AudienceDistribution";
+import AudiencePresets from "./features/composer/AudiencePresets";
 import ProfilePreview from "./features/composer/ProfilePreview";
 import { useLaunchPreview } from "./features/composer/useLaunchPreview";
 function estimatedDuration(minutes: number) {
@@ -54,6 +55,7 @@ export default function Composer({
   onResolveBackup?: (restore: boolean, index: number) => void;
 }) {
   const [localStep, setLocalStep] = useState(0);
+  const [audiencePresetsOpen, setAudiencePresetsOpen] = useState(false);
   const [error, setError] = useState<DraftIssue | null>(null);
   const step = controlledStep ?? localStep;
   const setStep = (value: number) => {
@@ -509,6 +511,25 @@ export default function Composer({
               </label>
             ))}
           </div>
+          {!demo && (
+            <details
+              className="disclosure audience-presets-disclosure"
+              onToggle={(event) =>
+                setAudiencePresetsOpen(event.currentTarget.open)
+              }
+            >
+              <summary>
+                <Users size={16} />
+                Сохранённые аудитории и версии
+              </summary>
+              {audiencePresetsOpen && (
+                <AudiencePresets
+                  weights={draft.weights}
+                  onApply={(weights) => patch({ weights })}
+                />
+              )}
+            </details>
+          )}
           <AudienceDistribution
             preview={
               !loading && !previewError

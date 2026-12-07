@@ -26,8 +26,11 @@ export default function ValidationPanel({
   planHeadingRef,
   metricsHeadingRef,
   onDirtyChange,
+  onPlanningChange,
+  readOnly = false,
 }: {
   onDirtyChange?: (dirty: boolean) => void;
+  onPlanningChange?: (value: { baseline_rate: number; mde: number }) => void;
   plan?: Plan;
   analyticsError?: string;
   planHeadingRef?: Ref<HTMLHeadingElement>;
@@ -36,6 +39,7 @@ export default function ValidationPanel({
   catalog: Catalog;
   onUpdated: (r: Experiment) => void;
   onExport: ExportAction;
+  readOnly?: boolean;
 }) {
   const uploadId = useId();
   const uploadRef = useRef<HTMLInputElement>(null);
@@ -84,7 +88,10 @@ export default function ValidationPanel({
     returnToUpload.current = true;
     discard();
   };
-  const inspect = async (content: string) => {
+  const inspect = async (
+    content: string,
+    selectedProtocol: SurveyProtocol = protocol,
+  ) => {
     setSavedNotice("");
     setPhase("preview");
     setError("");
@@ -95,7 +102,9 @@ export default function ValidationPanel({
           "POST",
           {
             csv: content,
-            ...(Object.keys(protocol).length ? { protocol } : {}),
+            ...(Object.keys(selectedProtocol).length
+              ? { protocol: selectedProtocol }
+              : {}),
           },
         ),
       );
@@ -134,6 +143,68 @@ export default function ValidationPanel({
       setPhase(null);
     }
   };
+  const syncOnline = async (content: string, value: SurveyProtocol) => {
+    setPreview(null);
+    setError("");
+    setSavedNotice("");
+    setFilename("Ответы онлайн-опроса");
+    setCsv(content);
+    setProtocol(value);
+    await inspect(content, value);
+  };
+  if (readOnly)
+    return (
+      <>
+        <LivePlan
+          plan={plan}
+          mock={record.mock}
+          analyticsError={analyticsError}
+          headingRef={planHeadingRef}
+          onPlanningChange={onPlanningChange}
+        />
+        <section
+          className="survey-results"
+          aria-label="Результаты проверки опросом"
+        >
+          <div className="section-heading">
+            <h2>Сохранённая проверка</h2>
+            {record.validation && (
+              <Menu label="Файлы проверки">
+                <button onClick={() => onExport("json", "validation")}>
+                  <FileJson size={17} />
+                  Метрики JSON
+                </button>
+              </Menu>
+            )}
+          </div>
+          {record.validation ? (
+            <>
+              <p className="help">
+                Сохранено {date(record.validation.created_at)}.
+              </p>
+              <ProtocolSummary
+                protocol={record.validation.protocol}
+                skillTiming={record.validation.digital_skill_timing}
+              />
+              <SurveyCoverage
+                record={record}
+                result={record.validation.result}
+                segments={catalog.segments}
+              />
+              <ValidationMetrics
+                result={record.validation.result}
+                segments={catalog.segments}
+                headingRef={metricsHeadingRef}
+              />
+            </>
+          ) : (
+            <Notice>
+              Живая проверка ещё не сохранена владельцем исследования.
+            </Notice>
+          )}
+        </section>
+      </>
+    );
   return (
     <>
       <LivePlan
@@ -141,8 +212,13 @@ export default function ValidationPanel({
         mock={record.mock}
         analyticsError={analyticsError}
         headingRef={planHeadingRef}
+        onPlanningChange={onPlanningChange}
       />
-      <SurveyPreparation record={record} catalog={catalog} />
+      <SurveyPreparation
+        record={record}
+        catalog={catalog}
+        onSync={syncOnline}
+      />
       <section
         className="survey-results"
         aria-label="Сопоставление ответов опроса"

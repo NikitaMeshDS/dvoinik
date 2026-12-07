@@ -32,6 +32,7 @@ export default function ReportHeader({
   pending,
   onRetry,
   onExport: exportFile,
+  readOnly = false,
 }: {
   record: Experiment;
   base: Insights | null;
@@ -43,6 +44,7 @@ export default function ReportHeader({
   pending?: string;
   onRetry?: () => void;
   onExport: ExportAction;
+  readOnly?: boolean;
 }) {
   const variants = Object.keys(record.report),
     segments = Object.keys(record.scenario.population);
@@ -59,8 +61,9 @@ export default function ReportHeader({
   const hasQualityIssue = ready.action === "reuse" || correctedOnly;
   const summary = hasQualityIssue ? undefined : base?.summary;
   const next = pending ? nextStep(record, pending) : ready;
-  const nextAction =
-    next.action === "save"
+  const nextAction = readOnly
+    ? (onValidation ?? (() => exportFile("html", "summary")))
+    : next.action === "save"
       ? (onRetry ?? (() => exportFile("json")))
       : next.action === "reuse"
         ? onReuse
@@ -78,16 +81,22 @@ export default function ReportHeader({
         action={
           <div className="heading-actions">
             <Button kind="primary" onClick={nextAction}>
-              {next.action === "save" && !onRetry
-                ? "Скачать полный JSON"
-                : next.label}
+              {readOnly
+                ? onValidation
+                  ? "Открыть проверку опросом"
+                  : "Скачать резюме"
+                : next.action === "save" && !onRetry
+                  ? "Скачать полный JSON"
+                  : next.label}
               <ArrowRight size={18} aria-hidden="true" />
             </Button>
             <Menu label="Действия с отчётом">
-              <button onClick={onReuse}>
-                <ArrowRight size={17} />
-                Следующая итерация
-              </button>
+              {!readOnly && (
+                <button onClick={onReuse}>
+                  <ArrowRight size={17} />
+                  Следующая итерация
+                </button>
+              )}
               <button onClick={() => exportFile("html", "summary")}>
                 <FileText size={17} />
                 Резюме для команды

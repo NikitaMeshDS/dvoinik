@@ -529,6 +529,8 @@ def load_experiment(source):
         _check_utf8(record)
         if not isinstance(record, dict):
             raise ValueError("Эксперимент должен быть JSON-объектом.")
+        # Access grants live in SQLite, never in a portable user-controlled snapshot.
+        record.pop("access", None)
         if type(record.get("schema_version")) is not int or record["schema_version"] not in {1, 2}:
             raise ValueError("Поддерживаются версии формата 1 и 2.")
         if not re.fullmatch(r"[A-Za-z0-9_-]{1,64}", _text(record.get("id"), "ID", 64)):

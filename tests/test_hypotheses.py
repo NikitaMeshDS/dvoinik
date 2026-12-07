@@ -32,14 +32,12 @@ def test_every_template_objection_has_a_lever():
     assert len({lever["id"] for lever in LEVERS}) == len(LEVERS)
 
 
-def test_rewrite_edits_price_inside_sentence_or_drops_price_sentence():
+def test_rewrite_does_not_invent_price_changes_but_allows_neutral_copy():
     price = lever_for("плата")
     inline = rewrite("Семейная подписка 199 ₽/мес: общий счёт, детские карты бесплатно.", price)
-    assert inline["proposal"].startswith("Семейная подписка без абонентской платы: общий счёт")
-    assert inline["removed"] == ["199 ₽/мес"] and "Без скрытых платежей." in inline["added"]
+    assert inline == {"proposal": None, "removed": [], "added": []}
     whole = rewrite("Кэшбэк 10% на такси. Обслуживание 99 ₽/мес, бесплатно при тратах от 5 000 ₽.", price)
-    assert whole["proposal"] == "Кэшбэк 10% на такси. Без скрытых платежей."
-    assert whole["removed"] == ["Обслуживание 99 ₽/мес, бесплатно при тратах от 5 000 ₽."]
+    assert whole["proposal"] is None
     pushy = rewrite("Кэшбэк 5% на продукты, только сегодня!", lever_for("похоже на спам"))
     assert "только сегодня" not in pushy["proposal"] and pushy["removed"] == ["только сегодня"]
     assert "до конца дня" in pushy["proposal"]
@@ -82,13 +80,13 @@ def test_segment_offer_when_another_variant_wins_a_segment():
     assert offer == items[0]
 
 
-def test_old_snapshots_without_segment_objections_use_overall_reasons():
+def test_old_snapshots_do_not_turn_overall_reasons_into_product_promises():
     record = copy.deepcopy(SAMPLE)
     for variant in record["report"].values():
         for seg in variant["segments"].values():
             seg.pop("objections", None)
-    items = suggest(record)["items"]
-    assert items and items[0]["segments"] == [] and items[0]["segment_names"] == ["Вся аудитория"]
+    result = suggest(record)
+    assert result["items"] == [] and result["limitations"]
 
 
 def test_empty_report_has_no_hypotheses():
@@ -98,8 +96,41 @@ def test_empty_report_has_no_hypotheses():
 def test_team_summary_lists_hypotheses():
     html = team_summary(SAMPLE)
     assert "Гипотезы: что поменять в предложении" in html
-    assert "Надбавка к ставке за ежемесячное пополнение." in html
     assert "<script" not in html
+
+
+def test_deposit_never_invents_switching_bonus_or_new_product_terms():
+    result = suggest(SAMPLE)
+    text = json.dumps(result, ensure_ascii=False).lower()
+    assert "бонус за первый месяц" not in text
+    assert "перенос регулярных платежей" not in text
+    assert "надбавка к ставке" not in text
+    assert all(h["lever_id"] != "switch" for h in result["items"])
+    assert result["limitations"]
+
+
+def test_hypothesis_live_sample_does_not_trust_extreme_synthetic_rates():
+    for item in suggest(SAMPLE)["items"]:
+        assert item["check_n"] is None or item["check_n"] >= 100
+        assert item["approval_required"] is True
+
+
+def safe_hypothesis():
+    return {
+        "kind": "objection",
+        "lever_id": "frequency",
+        "lever": "Тон уведомления",
+        "variant": "A",
+        "segments": ["senior"],
+        "segment_names": ["Пенсионеры 60+"],
+        "objections": ["не доверяю"],
+        "evidence": ["Синтетический сигнал для проверки"],
+        "audience_pp": 10.0,
+        "ceiling_pp": 10.0,
+        "change": "Убрать давление сроком, не меняя условия",
+        "base_text": SAMPLE["scenario"]["variants"]["A"],
+        "proposal": "Вклад без давления сроком.",
+    }
 
 
 def _llm(monkeypatch, content):
@@ -137,27 +168,27 @@ def _llm(monkeypatch, content):
 
 
 def test_rewrite_offer_uses_hypothesis_context(monkeypatch):
-    hypothesis = suggest(SAMPLE)["items"][0]
+    hypothesis = safe_hypothesis()
     seen = _llm(monkeypatch, json.dumps({"proposal": "Вклад с надбавкой к ставке за пополнение."}))
     text = engine.rewrite_offer(SAMPLE["scenario"], hypothesis)
     assert text == "Вклад с надбавкой к ставке за пополнение."
     prompt = seen[0]["messages"][1]["content"]
     assert hypothesis["base_text"] in prompt and hypothesis["change"] in prompt
-    assert "ставка недостаточная" in prompt
+    assert "не доверяю" in prompt
 
 
 @pytest.mark.parametrize(
     "content", ["{}", json.dumps({"proposal": ""}), json.dumps({"proposal": "x" * 3001})]
 )
 def test_rewrite_offer_rejects_bad_answers(monkeypatch, content):
-    hypothesis = suggest(SAMPLE)["items"][0]
+    hypothesis = safe_hypothesis()
     _llm(monkeypatch, content)
     with pytest.raises(ValueError):
         engine.rewrite_offer(SAMPLE["scenario"], hypothesis)
 
 
 def test_rewrite_offer_rejects_unchanged_text(monkeypatch):
-    hypothesis = suggest(SAMPLE)["items"][0]
+    hypothesis = safe_hypothesis()
     _llm(monkeypatch, json.dumps({"proposal": hypothesis["base_text"]}))
     with pytest.raises(ValueError, match="без изменений"):
         engine.rewrite_offer(SAMPLE["scenario"], hypothesis)
@@ -166,7 +197,7 @@ def test_rewrite_offer_rejects_unchanged_text(monkeypatch):
 def test_stable_hypothesis_identity_survives_ranking_and_evidence_changes(monkeypatch):
     from dvoinik import hypotheses
 
-    first = copy.deepcopy(suggest(SAMPLE)["items"][0])
+    first = copy.deepcopy(safe_hypothesis())
     second = {**first, "change": first["change"] + " — другое изменение", "audience_pp": 0}
     monkeypatch.setattr(hypotheses, "_segment_items", lambda *args: [])
     monkeypatch.setattr(hypotheses, "_objection_items", lambda *args: [first, second])
@@ -185,14 +216,14 @@ def test_stable_hypothesis_identity_survives_ranking_and_evidence_changes(monkey
 def test_stable_hypothesis_identity_tracks_semantics_and_not_segment_order(monkeypatch):
     from dvoinik import hypotheses
 
-    candidate = copy.deepcopy(suggest(SAMPLE)["items"][0])
+    candidate = copy.deepcopy(safe_hypothesis())
     candidate["segments"] = ["senior", "young_family"]
     monkeypatch.setattr(hypotheses, "_segment_items", lambda *args: [])
     monkeypatch.setattr(hypotheses, "_objection_items", lambda *args: [candidate])
     original = suggest(SAMPLE)["items"][0]["stable_id"]
     candidate["segments"].reverse()
     assert suggest(SAMPLE)["items"][0]["stable_id"] == original
-    for field, value in [("segments", ["senior"]), ("base_text", "Другой исходный текст"), ("variant", "A")]:
+    for field, value in [("segments", ["senior"]), ("base_text", "Другой исходный текст"), ("variant", "B")]:
         previous = candidate[field]
         candidate[field] = value
         assert suggest(SAMPLE)["items"][0]["stable_id"] != original

@@ -62,13 +62,18 @@ def test_interview_questions_follow_most_frequent_objections():
     assert all("?" in q["text"] for q in questions)
 
 
-def test_live_check_plan_on_demo_snapshot():
+def test_live_check_plan_uses_researcher_baseline_and_mde_not_synthetic_effect():
     record = run_experiment("senior_deposit", SCENARIOS["senior_deposit"], RunSettings(n=200, seed=42))
-    plan = live_check_plan(record)
+    plan = live_check_plan(record, baseline_rate=0.2, mde=0.1)
     first = plan["comparisons"][0]
-    assert first["pair"] == ["C", "B"] and first["n_per_variant"] == sample_size(
-        record["report"]["C"]["conversion"], record["report"]["B"]["conversion"]
-    )
+    assert first["pair"] == ["C", "B"]
+    assert first["n_per_variant"] == sample_size(0.2, 0.3)
+    assert first["n_per_variant"] > 100
+    assert plan["baseline_rate"] == 0.2 and plan["mde"] == 0.1
+    assert plan["planning_source"] == "researcher_assumption"
+    assert "не из долей симуляции" in plan["assumptions"]
+    with pytest.raises(ValueError, match="MDE"):
+        live_check_plan(record, baseline_rate=0.2, mde=0)
     assert plan["exploratory_detectable_pp"] > 20
     assert plan["questions"]
     student = run_experiment("student_card", SCENARIOS["student_card"], RunSettings(n=200, seed=42))

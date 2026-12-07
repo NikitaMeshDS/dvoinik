@@ -291,7 +291,9 @@ export default function Overview({
                       {plan.comparisons[0].pair.join(" и ")}:{" "}
                       {plan.comparisons[0].n_per_variant === null
                         ? "разница в симуляции меньше 2 п.п. Для планирования опроса задайте практически значимый эффект."
-                        : "ориентир для проверки разницы из симуляции — ≈ " +
+                        : "при MDE " +
+                          plan.mde * 100 +
+                          " п.п. — ≈ " +
                           plan.comparisons[0].n_per_variant.toLocaleString(
                             "ru-RU",
                           ) +

@@ -70,6 +70,7 @@ def main(argv=None):
         if name == "create-user":
             command.add_argument("--name", required=True)
             command.add_argument("--admin", action="store_true")
+            command.add_argument("--role", choices=["analyst", "manager"], default="analyst")
     for name in ["disable-user", "enable-user"]:
         command = commands.add_parser(name, allow_abbrev=False)
         command.add_argument("--username", required=True)
@@ -101,7 +102,7 @@ def main(argv=None):
         auth = AuthStore(args.path or storage_path())
         if args.command == "create-user":
             auth.create_user(
-                args.username, args.name, read_password(args), "admin" if args.admin else "analyst"
+                args.username, args.name, read_password(args), "admin" if args.admin else args.role
             )
             print("Учётная запись создана.")
         elif args.command == "reset-password":

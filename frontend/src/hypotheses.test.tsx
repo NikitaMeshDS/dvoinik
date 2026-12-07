@@ -54,9 +54,17 @@ it("shows simulated refusals, the text change and a test action", () => {
   expect(screen.getByText("≈ 120 оценок на вариант")).toBeTruthy();
   expect(screen.getByText("Новый текст · черновик по правилу")).toBeTruthy();
   expect(screen.queryByText("Переписать моделью")).toBeNull();
+  const action = screen.getByRole("button", {
+    name: "Проверить: C против гипотезы",
+  });
+  expect((action as HTMLButtonElement).disabled).toBe(true);
   fireEvent.click(
-    screen.getByRole("button", { name: "Проверить: C против гипотезы" }),
+    screen.getByRole("checkbox", {
+      name: /Условия и единственный фактор изменения проверены/,
+    }),
   );
+  expect((action as HTMLButtonElement).disabled).toBe(false);
+  fireEvent.click(action);
   expect(onTest).toHaveBeenCalledWith(hypothesis, "Новый текст без платы.");
 });
 it("offers LLM rewrite only for LLM studies and explains empty results", () => {
@@ -68,7 +76,7 @@ it("offers LLM rewrite only for LLM studies and explains empty results", () => {
   );
   expect(screen.getByText("Переписать моделью")).toBeTruthy();
   rerender(<Hypotheses record={record} data={{ leader: "C", items: [] }} />);
-  expect(screen.getByText(/не найдено/)).toBeTruthy();
+  expect(screen.getByText(/Недостаточно оснований/)).toBeTruthy();
 });
 it("builds an A/B draft on the affected segments", () => {
   const draft = draftFromHypothesis(record, hypothesis, "Новый текст.", true);

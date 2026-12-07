@@ -102,7 +102,8 @@ def run(body: Run, access=Depends(identity), runtime=Depends(get_runtime)):
     if body.scenario_key not in {*SCENARIOS, "custom"}:
         raise ValueError("Неизвестный сценарий исследования.")
     scenario = normalize_scenario(body.scenario)
-    settings = RunSettings(body.n, True if runtime.mode == "demo" else body.mock, body.seed, body.concurrency)
+    demo = runtime.mode == "demo" or access[1].role == "demo"
+    settings = RunSettings(body.n, True if demo else body.mock, body.seed, body.concurrency)
     result = runtime.jobs.submit(access[0], body.scenario_key, scenario, settings)
     return {key: result[key] for key in ("id", "status", "done", "total")}
 
@@ -146,7 +147,7 @@ def compare(body: Compare, access=Depends(identity), runtime=Depends(get_runtime
 @router.post("/api/insights")
 def insights(body: Insights, access=Depends(identity), runtime=Depends(get_runtime)):
     record = runtime.accessible(access[0], body.record_id)
-    return insights_payload(record, body.segment)
+    return insights_payload(record, body.segment, baseline_rate=body.baseline_rate, mde=body.mde)
 
 
 @router.post("/api/estimate")
@@ -158,8 +159,8 @@ def estimate(body: Estimate, access=Depends(identity)):
 
 @router.post("/api/hypotheses/rewrite")
 def rewrite_hypothesis(body: Rewrite, access=Depends(identity), runtime=Depends(get_runtime)):
-    record = runtime.accessible(access[0], body.record_id)
-    if runtime.mode == "demo" or record.get("mock"):
+    record = runtime.owned(access[0], body.record_id)
+    if runtime.mode == "demo" or access[1].role == "demo" or record.get("mock"):
         raise ValueError("Переписать текст моделью можно для исследования, запущенного с LLM.")
     found = next((h for h in suggest(record)["items"] if h["id"] == body.hypothesis_id), None)
     if found is None:

@@ -53,7 +53,9 @@ def segment_report(record: dict, sid: str) -> dict:
     return focused
 
 
-def insights_payload(record: dict, segment: str = "all") -> dict:
+def insights_payload(
+    record: dict, segment: str = "all", *, baseline_rate: float = 0.5, mde: float = 0.1
+) -> dict:
     """Ответ /api/insights: отчёт выбранной аудитории, сводка и встроенные проверки."""
     from .experiments import quality_status
     from .hypotheses import suggest
@@ -68,7 +70,7 @@ def insights_payload(record: dict, segment: str = "all") -> dict:
         "stability": leader_stability(report),
     }
     if segment == "all":
-        result["plan"] = live_check_plan(record)
+        result["plan"] = live_check_plan(record, baseline_rate=baseline_rate, mde=mde)
         result["baseline"] = baseline_agreement(record)
         result["hypotheses"] = suggest(record)
     return result

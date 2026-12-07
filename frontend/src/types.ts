@@ -39,11 +39,20 @@ export type Catalog = {
   sources?: { segments: Record<string, SegmentSource[]>; gaps: string };
   risks?: { segments: Record<string, string>; source: string };
 };
+export type AudiencePreset = {
+  id: string;
+  name: string;
+  version: number;
+  population: Record<string, number>;
+  calibration_note: string;
+  calibration_status: "researcher_note";
+  created_at: string;
+};
 export type User = {
   id: string;
   username: string;
   name: string;
-  role: "admin" | "analyst" | "demo";
+  role: "admin" | "analyst" | "manager" | "demo";
 };
 export type Session = {
   user: User;
@@ -178,6 +187,7 @@ export type PairedProbability = {
   interval_95_pp: [number, number] | null;
 };
 export type Experiment = {
+  access?: "read";
   schema_version: number;
   id: string;
   created_at: string;

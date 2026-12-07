@@ -39,7 +39,8 @@ export default function Hypotheses({
 }) {
   const [rewritten, setRewritten] = useState<Record<string, string>>({}),
     [busy, setBusy] = useState(""),
-    [error, setError] = useState("");
+    [error, setError] = useState(""),
+    [approved, setApproved] = useState<Record<string, boolean>>({});
   if (!data)
     return analyticsError ? (
       <p className="help">Гипотезы недоступны. Повторите загрузку аналитики.</p>
@@ -75,6 +76,7 @@ export default function Hypotheses({
         относятся к этой симуляции. Эффект нового текста измеряется в живом
         опросе.
       </p>
+      {data.limitations && <Notice>{data.limitations}</Notice>}
       {record.mock && (
         <Notice>
           В демо-режиме новый текст собирается по правилам, а симуляция тоже
@@ -85,9 +87,10 @@ export default function Hypotheses({
       {error && <Notice kind="error">{error}</Notice>}
       {!data.items.length ? (
         <p className="hypotheses-empty">
-          Частых причин отказа (от 5% сегмента), которые снимаются изменением
-          текста, не найдено. Проверьте лидера опросом или добавьте новые
-          предложения.
+          Недостаточно оснований для безопасного однофакторного черновика.
+          Сервис не будет сам добавлять ставки, бонусы или новые банковские
+          механики. Согласуйте допустимое изменение с владельцем продукта и
+          добавьте его как отдельный вариант.
         </p>
       ) : (
         <ol className="hypothesis-list">
@@ -157,7 +160,7 @@ export default function Hypotheses({
                     <dd>{decimal(h.audience_pp)}%</dd>
                   </div>
                   <div>
-                    <dt>Ориентир для живого теста</dt>
+                    <dt>План при базовой доле 50% и MDE 10 п.п.</dt>
                     <dd>
                       {h.check_n
                         ? "≈ " +
@@ -237,9 +240,32 @@ export default function Hypotheses({
                     </section>
                   );
                 })()}
+                <label className="hypothesis-approval">
+                  <input
+                    type="checkbox"
+                    checked={Boolean(approved[h.id])}
+                    onChange={(event) =>
+                      setApproved((previous) => ({
+                        ...previous,
+                        [h.id]: event.target.checked,
+                      }))
+                    }
+                  />
+                  Условия и единственный фактор изменения проверены и
+                  согласованы с владельцем продукта
+                </label>
                 <div className="hypothesis-actions">
                   {onTest && (
-                    <Button kind="primary" onClick={() => onTest(h, proposal)}>
+                    <Button
+                      kind="primary"
+                      disabled={!approved[h.id]}
+                      title={
+                        approved[h.id]
+                          ? undefined
+                          : "Сначала подтвердите проверку и согласование условий"
+                      }
+                      onClick={() => onTest(h, proposal)}
+                    >
                       <FlaskConical size={16} />
                       Проверить: {h.variant} против гипотезы
                     </Button>

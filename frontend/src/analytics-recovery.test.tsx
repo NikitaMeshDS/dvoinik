@@ -31,6 +31,9 @@ const ready: Insights = {
     focus_segments: [],
     questions: [],
     assumptions: "Ориентир",
+    baseline_rate: 0.5,
+    mde: 0.1,
+    planning_source: "researcher_assumption",
   },
 };
 function show(value = record) {

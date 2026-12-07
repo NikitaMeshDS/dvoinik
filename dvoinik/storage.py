@@ -69,12 +69,30 @@ class ExperimentStore:
 
     def list_records(self):
         with self._connection() as connection:
+            tables = {
+                row[0] for row in connection.execute("SELECT name FROM sqlite_master WHERE type = 'table'")
+            }
+            shared = {"experiment_shares", "users"} <= tables
             rows = connection.execute(
-                "SELECT payload FROM experiments WHERE owner_id IS ? ORDER BY created_at, id",
-                (self.owner_id,),
+                "SELECT e.payload, e.owner_id IS ? AS owned FROM experiments e "
+                "WHERE e.owner_id IS ? OR "
+                + (
+                    "EXISTS (SELECT 1 FROM experiment_shares s JOIN users u ON u.id = s.user_id "
+                    "WHERE s.record_id = e.id AND s.owner_id = e.owner_id AND s.user_id IS ? AND u.active = 1)"
+                    if shared
+                    else "0"
+                )
+                + " ORDER BY e.created_at, e.id",
+                (self.owner_id, self.owner_id, *([self.owner_id] if shared else [])),
             ).fetchall()
         try:
-            return [load_experiment(row[0]) for row in rows]
+            records = []
+            for row in rows:
+                record = load_experiment(row[0])
+                if not row[1]:
+                    record["access"] = "read"
+                records.append(record)
+            return records
         except ValueError as exc:
             raise StorageError("В локальном архиве есть повреждённый отчёт. Файл архива сохранён.") from exc
 
@@ -125,9 +143,25 @@ class ExperimentStore:
 
     def get_record(self, record_id):
         with self._connection() as connection:
+            tables = {
+                row[0] for row in connection.execute("SELECT name FROM sqlite_master WHERE type = 'table'")
+            }
+            shared = {"experiment_shares", "users"} <= tables
             row = connection.execute(
-                "SELECT payload FROM experiments WHERE id = ? AND owner_id IS ?", (record_id, self.owner_id)
+                "SELECT e.payload, e.owner_id IS ? AS owned FROM experiments e "
+                "WHERE e.id = ? AND (e.owner_id IS ? OR ("
+                + (
+                    "EXISTS (SELECT 1 FROM experiment_shares s JOIN users u ON u.id = s.user_id "
+                    "WHERE s.record_id = e.id AND s.owner_id = e.owner_id AND s.user_id IS ? AND u.active = 1)"
+                    if shared
+                    else "0"
+                )
+                + "))",
+                (self.owner_id, record_id, self.owner_id, *([self.owner_id] if shared else [])),
             ).fetchone()
         if row is None:
             raise StorageError("Эксперимент недоступен в этом рабочем пространстве.")
-        return load_experiment(row[0])
+        record = load_experiment(row[0])
+        if not row[1]:
+            record["access"] = "read"
+        return record

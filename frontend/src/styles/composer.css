@@ -699,3 +699,39 @@
     justify-content: space-between;
   }
 }
+
+.audience-presets {
+  display: grid;
+  gap: 18px;
+}
+.audience-presets .inline-actions,
+.audience-preset-save {
+  display: grid;
+  grid-template-columns: minmax(220px, 1fr) auto;
+  gap: 14px;
+  align-items: end;
+}
+.audience-preset-save {
+  grid-template-columns: minmax(180px, 0.7fr) minmax(260px, 1.3fr);
+  align-items: start;
+}
+.audience-preset-save .button {
+  grid-column: 1 / -1;
+  justify-self: start;
+}
+.audience-preset-save textarea {
+  min-height: 92px;
+}
+.audience-presets .help {
+  margin: 0;
+}
+@media (width <= 620px) {
+  .audience-presets .inline-actions,
+  .audience-preset-save {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .audience-presets .inline-actions .button,
+  .audience-preset-save .button {
+    width: 100%;
+  }
+}

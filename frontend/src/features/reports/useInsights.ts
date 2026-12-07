@@ -9,7 +9,11 @@ type Snapshot = {
   data: Insights | null;
   error: string;
 };
-export function useInsights(record: Experiment, segment: string) {
+export function useInsights(
+  record: Experiment,
+  segment: string,
+  planning: { baseline_rate: number; mde: number },
+) {
   const [baseState, setBaseState] = useState<Snapshot | null>(null),
     [focusState, setFocusState] = useState<Snapshot | null>(null);
   const [baseAttempt, setBaseAttempt] = useState(0),
@@ -24,7 +28,7 @@ export function useInsights(record: Experiment, segment: string) {
           api.request<Insights>(
             "/insights",
             "POST",
-            { record_id: record.id, segment: "all" },
+            { record_id: record.id, segment: "all", ...planning },
             signal,
           ),
         (data) => setBaseState({ record, segment: "all", data, error: "" }),
@@ -40,7 +44,7 @@ export function useInsights(record: Experiment, segment: string) {
       )
       .catch(() => {});
     return () => baseScope.current.cancel();
-  }, [record, baseAttempt]);
+  }, [record, baseAttempt, planning.baseline_rate, planning.mde]);
   useEffect(() => {
     setFocusState(null);
     if (segment === "all") return;

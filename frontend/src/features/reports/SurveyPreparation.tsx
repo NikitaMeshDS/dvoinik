@@ -2,18 +2,22 @@ import { useState } from "react";
 import { Download, FileText, FileSpreadsheet, BookOpen } from "lucide-react";
 import { download, ignored, message } from "../../api";
 import { Button, Notice } from "../../components";
-import type { Catalog, Experiment } from "../../types";
+import type { Catalog, Experiment, SurveyProtocol } from "../../types";
 import OfferFormPreview from "../OfferFormPreview";
+import OnlineSurvey from "./OnlineSurvey";
 
 export default function SurveyPreparation({
   record,
   catalog,
+  onSync,
 }: {
   record: Experiment;
   catalog: Catalog;
+  onSync: (csv: string, protocol: SurveyProtocol) => Promise<void>;
 }) {
   const [busy, setBusy] = useState(false),
-    [error, setError] = useState("");
+    [error, setError] = useState(""),
+    [onlineOpen, setOnlineOpen] = useState(false);
   const variants = Object.entries(record.scenario.variants);
   const minimum = record.scenario.deposit_minimum_rub;
   const segments = Object.keys(record.scenario.population);
@@ -64,6 +68,15 @@ export default function SurveyPreparation({
           {busy ? "Готовим комплект…" : "Скачать комплект опроса"}
         </Button>
       </div>
+      {covered > 0 && (
+        <details
+          className="online-survey-disclosure"
+          onToggle={(event) => setOnlineOpen(event.currentTarget.open)}
+        >
+          <summary>Настроить онлайн-опрос по ссылке</summary>
+          {onlineOpen && <OnlineSurvey record={record} onSync={onSync} />}
+        </details>
+      )}
       <ul className="survey-kit-files" aria-label="Файлы в комплекте ZIP">
         <li>
           <FileText size={21} />
