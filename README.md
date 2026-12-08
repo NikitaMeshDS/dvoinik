@@ -10,6 +10,10 @@
 
 [Развёрнутое демо](https://92.63.102.166) · [Онлайн-витрина](https://nikitameshds.github.io/dvoinik/) · [Маршрут локального демо](docs/demo.md) · [Пример полного отчёта](examples/senior-deposit.demo.json) · [Запуск и настройка](docs/development.md) · [Архитектура](docs/architecture.md) · [Проверки CI](https://github.com/NikitaMeshDS/dvoinik/actions/workflows/checks.yml)
 
+**Production:** https://92.63.102.166 — развёрнуто на VPS, CI/CD и откат через GitHub Actions.
+Вход по учётной записи; для жюри предусмотрена отдельная read-only учётка (роль `manager`),
+выдана на отчёт с живой проверкой.
+
 [Второй спринт: материалы и доказательства](docs/sprint-2-evidence.md) · [Финансовая модель](docs/financial-model.md) · [Показ защиты данных](docs/security-demo.md) · [Карточка пилота](docs/pilot-intake.md) · [Сравнение ценности для банка](docs/pilot-value-comparison.md)
 
 [Замеры по открытым исследованиям](docs/external-banking-benchmarks.md) · [Проверка контекста и анкета вклада](docs/context-study.md) · [Обзор конкурентов и UX](docs/competitive-ux-review.md)
